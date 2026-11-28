@@ -1,0 +1,3 @@
+V460|Sauvegarde Cloud : au démarrage du jeu, on vérifie maintenant s'il existe sur Google Drive une sauvegarde plus récente que les parties de l'appareil, et une fenêtre propose « Restaurer » ou « Ignorer » (date, appareil d'origine).
+V460|Le contrôle n'a lieu qu'une fois par lancement, seulement si le compte Google est relié et l'option Auto activée ; il est silencieux hors connexion ou si le jeton a expiré (aucune demande de code) et ne bloque jamais le démarrage.
+V460|Nouveau test automatique du contrôle Cloud au démarrage (option désactivée, fenêtre, bouton Ignorer).

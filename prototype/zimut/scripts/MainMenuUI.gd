@@ -40,6 +40,7 @@ func _ready() -> void:
 	var news: Dictionary = Changelog.pending()
 	if not news.is_empty():
 		root.add_child(Changelog.build_popup(news))
+	_cloud_startup_check(root)
 	# V455 : popup de mise à jour si le contrôle GitHub (lancé au démarrage par
 	# l'autoload UpdateChecker) a déjà trouvé une version plus récente.
 	if not UpdateChecker.latest_update.is_empty():
@@ -47,6 +48,14 @@ func _ready() -> void:
 	UpdateChecker.checked.connect(func(res: Dictionary) -> void:
 		if bool(res.get("update", false)) and not UpdateChecker.latest_update.is_empty():
 			root.add_child(UpdateChecker.build_popup()))
+
+
+## V460 : au démarrage, signale une sauvegarde Google Drive plus récente que celle de l'appareil.
+func _cloud_startup_check(root: Control) -> void:
+	var info: Dictionary = await CloudSave.startup_check(get_tree())
+	if info.is_empty() or not is_instance_valid(root) or not root.is_inside_tree():
+		return
+	root.add_child(CloudSave.startup_popup(get_tree(), info))
 
 
 func _start_new_game() -> void:
