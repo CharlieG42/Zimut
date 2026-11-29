@@ -92,6 +92,103 @@ static func auto_backup(tree: SceneTree, from: String = "fin de combat") -> Stri
 	return r
 
 
+## V460 : contrôle au démarrage — une sauvegarde Drive plus récente que les parties de cet appareil ?
+## Une seule fois par lancement, seulement si le Cloud est relié ET l'option Auto activée.
+## Silencieux hors connexion / jeton expiré (jamais de demande de code, ne bloque jamais le jeu).
+## Retourne {} (rien à signaler) ou {unix, device, local}.
+static var startup_done: bool = false
+
+static func startup_check(tree: SceneTree) -> Dictionary:
+	if startup_done or not auto_enabled(tree):
+		return {}
+	startup_done = true
+	var node := CloudSave.new()
+	node.name = "CloudStartupCheck"
+	tree.root.add_child(node)
+	var res: Dictionary = {}
+	var token: String = await node.access_token(false)
+	if token != "":
+		var found: Dictionary = await node._find_file(token)
+		if not found.has("error") and found.has("id"):
+			var cu: int = int(String((found.get("appProperties", {}) as Dictionary).get("unix", "0")))
+			var lu: int = local_newest_unix()
+			if cu > lu + 60:
+				res = {"unix": cu, "device": String((found.get("appProperties", {}) as Dictionary).get("device", "un autre appareil")), "local": lu}
+	node.queue_free()
+	return res
+
+
+## Fenêtre « Sauvegarde plus récente sur le Cloud : Restaurer / Ignorer ».
+static func startup_popup(tree: SceneTree, info: Dictionary) -> Control:
+	var overlay := ColorRect.new()
+	overlay.name = "CloudStartupPopup"
+	overlay.color = Color(0, 0, 0, 0.7)
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 500
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.91, 0.87, 0.74)
+	sb.border_color = Color(0.72, 0.56, 0.20)
+	sb.set_border_width_all(5)
+	sb.set_corner_radius_all(18)
+	sb.set_content_margin_all(30)
+	panel.add_theme_stylebox_override("panel", sb)
+	center.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 18)
+	v.custom_minimum_size = Vector2(900, 0)
+	panel.add_child(v)
+	var ink := Color(0.22, 0.15, 0.06)
+	var t := Label.new()
+	t.text = "☁ Sauvegarde plus récente sur le Cloud"
+	t.add_theme_font_size_override("font_size", 36)
+	t.add_theme_color_override("font_color", ink)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var loc: int = int(info.get("local", 0))
+	var msg := Label.new()
+	msg.text = "Google Drive contient une sauvegarde du %s (envoyée depuis : %s), plus récente que les parties de cet appareil (%s).\n\nRestaurer remplace les parties de cet appareil par celles du Cloud." % [
+		fmt_unix(int(info.get("unix", 0))), String(info.get("device", "un autre appareil")),
+		("dernière partie le %s" % fmt_unix(loc)) if loc > 0 else "aucune partie enregistrée"]
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.add_theme_font_size_override("font_size", 25)
+	msg.add_theme_color_override("font_color", ink)
+	v.add_child(msg)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var ok: Button = UiKit.btn("Restaurer", Color(0.40, 0.75, 0.45), 28, Vector2(300, 72))
+	var no: Button = UiKit.btn("Ignorer", Color(0.6, 0.62, 0.72), 28, Vector2(300, 72))
+	row.add_child(ok)
+	row.add_child(no)
+	no.pressed.connect(func() -> void: overlay.queue_free())
+	ok.pressed.connect(func() -> void:
+		ok.disabled = true
+		no.disabled = true
+		msg.text = "Restauration en cours…"
+		var node := CloudSave.new()
+		tree.root.add_child(node)
+		var bundle: Dictionary = await node.fetch()
+		node.queue_free()
+		if bundle.is_empty():
+			msg.text = "Restauration impossible (hors connexion ?). Tes parties n'ont pas été modifiées."
+			no.text = "Fermer"
+			no.disabled = false
+			return
+		var n: int = apply_bundle(bundle)
+		GameManager.active_save = {}
+		GameManager.active_slot = -1
+		msg.text = ("✓ %d partie(s) restaurée(s) depuis Google Drive." % n) if n >= 0 else "Sauvegarde Cloud illisible : rien n'a changé."
+		no.text = "Continuer"
+		no.disabled = false)
+	return overlay
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 #  Configuration / jeton
 # ═══════════════════════════════════════════════════════════════════════════
