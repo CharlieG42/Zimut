@@ -45,7 +45,7 @@ Changer le plafond : modifier `DEMO_MAX_LEVEL` dans `Edition.gd` (le test et la 
 - [ ] **Statut de professionnel (« trader », règlement européen DSA)** : si tu vends, tu seras vraisemblablement considéré comme professionnel ; l'adresse, le téléphone et l'e-mail de contact peuvent alors s'afficher publiquement sur la fiche ⚠ à vérifier dans Play Console > Compte. Pour ton statut en France (micro-entreprise, déclaration des revenus), vois avec un comptable ou l'URSSAF.
 
 ### Confidentialité et conformité
-- [ ] **Activer GitHub Pages** : dépôt > Settings > Pages > *Deploy from a branch* > `main` / dossier `/docs`. La page sera sur `https://charlieg42.github.io/Zimut/privacy.html` (c'est l'adresse codée dans `Edition.PRIVACY_URL`).
+- [ ] **Activer GitHub Pages** : dépôt > Settings > Pages > *Deploy from a branch* > `main` / dossier `/docs`. La page sera sur `https://wildzimut.github.io/Zimut/privacy.html` (c'est l'adresse codée dans `Edition.PRIVACY_URL`).
 - [ ] **Play Console > Contenu de l'application** : coller cette URL (politique de confidentialité) et remplir :
   - **Sécurité des données** : le jeu n'a ni publicité, ni statistiques, ni compte ; l'éditeur ne reçoit aucune donnée. La sauvegarde Google Drive est facultative, envoyée par le téléphone vers le Drive du joueur (portée `drive.file`) : déclare-la selon les choix du formulaire pour un transfert vers le compte de l'utilisateur ⚠ à relire à l'écran.
   - **Public cible** : adultes/ados, pas « destiné aux enfants » (sinon règles Families).

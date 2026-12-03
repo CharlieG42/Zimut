@@ -14,7 +14,7 @@ extends RefCounted
 const DEMO_MAX_LEVEL := 20
 const FULL_PACKAGE := "com.zimut.iso"
 ## Politique de confidentialité hébergée (GitHub Pages, dossier docs/ du dépôt) : lien exigé par Google Play.
-const PRIVACY_URL := "https://charlieg42.github.io/Zimut/privacy.html"
+const PRIVACY_URL := "https://wildzimut.github.io/Zimut/privacy.html"
 
 ## Forçage pour les tests automatiques (-1 = pas de forçage, 0 = complet, 1 = démo).
 static var _forced: int = -1

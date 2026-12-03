@@ -17,7 +17,7 @@ signal update_available(info: Dictionary)
 signal progress(frac: float, label: String)
 signal status(text: String)
 
-const REPO := "CharlieG42/Zimut"
+const REPO := "WildZimut/Zimut"
 const RELEASE_TAG := "build-latest"
 const API_URL := "https://api.github.com/repos/%s/releases/tags/%s" % [REPO, RELEASE_TAG]
 const PAGE_URL := "https://github.com/%s/releases/tag/%s" % [REPO, RELEASE_TAG]

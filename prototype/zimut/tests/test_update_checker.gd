@@ -7,7 +7,7 @@ func ck(c: bool, m: String) -> void:
 	print(("  ok  " if c else "  ÉCHEC  ") + m)
 	if not c: fails += 1
 
-const SAMPLE_RELEASE := """{"tag_name":"build-latest","name":"Build latest — 455","body":"Dernière build de main : Zimut 0.1.001.455.1400 (commit abc1234).\\nAPK Android (debug + release signé) + EXE Windows (PC).","assets":[{"name":"SHA256SUMS.txt","size":278,"browser_download_url":"https://github.com/CharlieG42/Zimut/releases/download/build-latest/SHA256SUMS.txt"},{"name":"Zimut-debug_v0.001-455.apk","size":100,"browser_download_url":"https://x/Zimut-debug_v0.001-455.apk"},{"name":"Zimut-release_v0.001-455.apk","size":200,"browser_download_url":"https://x/Zimut-release_v0.001-455.apk"},{"name":"Zimut-pc_v0.001-455.exe","size":300,"browser_download_url":"https://x/Zimut-pc_v0.001-455.exe"}]}"""
+const SAMPLE_RELEASE := """{"tag_name":"build-latest","name":"Build latest — 455","body":"Dernière build de main : Zimut 0.1.001.455.1400 (commit abc1234).\\nAPK Android (debug + release signé) + EXE Windows (PC).","assets":[{"name":"SHA256SUMS.txt","size":278,"browser_download_url":"https://github.com/WildZimut/Zimut/releases/download/build-latest/SHA256SUMS.txt"},{"name":"Zimut-debug_v0.001-455.apk","size":100,"browser_download_url":"https://x/Zimut-debug_v0.001-455.apk"},{"name":"Zimut-release_v0.001-455.apk","size":200,"browser_download_url":"https://x/Zimut-release_v0.001-455.apk"},{"name":"Zimut-pc_v0.001-455.exe","size":300,"browser_download_url":"https://x/Zimut-pc_v0.001-455.exe"}]}"""
 
 func _init() -> void:
 	_run.call_deferred()
