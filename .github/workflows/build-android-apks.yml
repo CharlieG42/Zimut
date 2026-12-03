@@ -273,7 +273,7 @@ jobs:
           test -s export/Zimut-release.apk
 
       - name: Export Zimut Démo (AAB Google Play, signé)
-        # V460 : app bundle de la démo (package com.zimut.iso.demo, plafond niveau 16), à déposer dans la
+        # V460 : app bundle de la démo (package com.zimut.iso.demo, plafond niveau 20), à déposer dans la
         # Play Console. Signé avec la clé de release (= clé d'import Play App Signing).
         timeout-minutes: 25
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

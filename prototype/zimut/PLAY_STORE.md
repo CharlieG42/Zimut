@@ -6,7 +6,7 @@ Document de passation rédigé le 28/11/2026. Les points marqués **⚠ à véri
 
 | Élément | Détail |
 |---|---|
-| Édition démo | `scripts/Edition.gd` : le joueur et ses héros s'arrêtent au **niveau 16** (`Edition.DEMO_MAX_LEVEL`), l'XP en trop n'est pas conservée. Bandeau « VERSION DÉMO » à l'accueil, bouton « Version complète » (accueil, Réglages > À propos, écran de fin de combat au plafond). |
+| Édition démo | `scripts/Edition.gd` : le joueur et ses héros s'arrêtent au **niveau 20** (`Edition.DEMO_MAX_LEVEL`), l'XP en trop n'est pas conservée. Bandeau « VERSION DÉMO » à l'accueil, bouton « Version complète » (accueil, Réglages > À propos, écran de fin de combat au plafond). |
 | Choix de l'édition | À l'export, par les *custom features* du preset : `demo` (démo), `playstore` (build Play Store). Éditeur, APK et EXE : inchangés, jeu complet. |
 | Application distincte | « Zimut Démo », package `com.zimut.iso.demo` (sauvegardes locales séparées de la version complète). |
 | Presets Android | `Android Demo AAB` (démo) et `Android Play Store AAB` (version complète, package `com.zimut.iso`) : format **AAB**, **target SDK 36**, **sans** `REQUEST_INSTALL_PACKAGES`. |
@@ -65,7 +65,7 @@ Changer le plafond : modifier `DEMO_MAX_LEVEL` dans `Edition.gd` (le test et la 
 ### Fiche Play Store (FR + EN, le jeu est bilingue)
 - [ ] Icône 512×512, image de présentation 1024×500, au moins 2 captures d'écran téléphone (idéalement 4 à 8, sur ton S23+), description courte (80 car.) et longue.
 - [ ] Catégorie Jeux > Stratégie, e-mail de contact, URL de la politique de confidentialité.
-- [ ] Pour la démo : dire clairement « niveau 16 maximum, version complète sur Google Play ».
+- [ ] Pour la démo : dire clairement « niveau 20 maximum, version complète sur Google Play ».
 
 ## 5. Passer à la version complète
 

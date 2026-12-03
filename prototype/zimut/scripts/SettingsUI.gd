@@ -121,8 +121,9 @@ func _ready() -> void:
 		g1.add_child(_setting_cell("Rappels de Conquête", ["Activés", "Désactivés"] as Array[String],
 			0 if GameSettings.notifications_on else 1, func(idx: int) -> void: GameSettings.set_notifications(idx == 0)))
 	# V455 : mise à jour automatique depuis GitHub, vérifiée au lancement du jeu.
-	g1.add_child(_setting_cell("Mise à jour automatique", ["Activée", "Désactivée"] as Array[String],
-		0 if GameSettings.auto_update else 1, func(idx: int) -> void: GameSettings.set_auto_update(idx == 0)))
+	if not Edition.is_store_build():       # Google Play gère les mises à jour
+		g1.add_child(_setting_cell("Mise à jour automatique", ["Activée", "Désactivée"] as Array[String],
+			0 if GameSettings.auto_update else 1, func(idx: int) -> void: GameSettings.set_auto_update(idx == 0)))
 	var tuto := Button.new()
 	tuto.name = "TutoRestart"
 	tuto.text = "🎓  Relancer le tutoriel de Gultur"

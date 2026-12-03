@@ -11,7 +11,7 @@ extends RefCounted
 ## · Plafond de démo : le joueur (et donc ses héros, qui ne dépassent jamais son niveau)
 ##   s'arrête au niveau DEMO_MAX_LEVEL ; l'XP excédentaire n'est pas conservée.
 
-const DEMO_MAX_LEVEL := 16
+const DEMO_MAX_LEVEL := 20
 const FULL_PACKAGE := "com.zimut.iso"
 ## Politique de confidentialité hébergée (GitHub Pages, dossier docs/ du dépôt) : lien exigé par Google Play.
 const PRIVACY_URL := "https://charlieg42.github.io/Zimut/privacy.html"
