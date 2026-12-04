@@ -640,6 +640,12 @@ func _show_detail(data: Dictionary, slot: int) -> void:
 		Color(0.20, 0.52, 0.58), adv_ok, func() -> void:
 			_current["adventure_view"] = "open3d"
 			_launch_campaign_mode("adventure", "res://scenes/AdventureOpen3D.tscn", slot), "adventure"))
+	# Vue isométrique façon Wakfu (bêta) : même monde, même sauvegarde, modèles 3D des héros et monstres.
+	modes_row.add_child(_mode_button("Iso (bêta)",
+		"Explorez Zimut en vue isométrique façon Wakfu, avec les héros en 3D", "res://assets/ui/modes/mode_iso.png",
+		Color(0.55, 0.62, 0.22), adv_ok, func() -> void:
+			_current["adventure_view"] = "iso"
+			_launch_campaign_mode("adventure", "res://scenes/AdventureIso.tscn", slot), "adventure"))
 	modes_row.add_child(_mode_button("Conquête",
 		"Conquérez les cités par les armes", "res://assets/ui/modes/mode_conquete.png",
 		Color(0.62, 0.25, 0.20), con_ok, func() -> void:

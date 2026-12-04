@@ -227,11 +227,12 @@ func set_auto_update(on: bool) -> void:
 	save_settings()
 
 ## Scènes des vues du mode Aventure, indexées par la vue mémorisée dans la
-## sauvegarde (« adventure_view » : "map", "3d" ou "open3d").
+## sauvegarde (« adventure_view » : "map", "3d", "open3d" ou "iso").
 const ADVENTURE_SCENES := {
 	"map": "res://scenes/AdventureMap.tscn",
 	"3d": "res://scenes/Adventure3D.tscn",
 	"open3d": "res://scenes/AdventureOpen3D.tscn",
+	"iso": "res://scenes/AdventureIso.tscn",
 }
 
 ## Scène du mode Aventure : la vue mémorisée dans la partie active si elle existe

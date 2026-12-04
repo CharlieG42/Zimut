@@ -1,0 +1,146 @@
+extends SceneTree
+## Mode « Iso (bêta) » : scène, routage de la vue (adventure_view = "iso"), monde isométrique peint,
+## explorateur à caméra orthographique et modèle 3D du héros, déplacement au toucher (chemin de cases),
+## monstres et PNJ en modèles 3D, grille d'entrée en combat, lancement du combat Tactique.
+##   godot --headless --path . -s tests/test_adventure_iso.gd
+var fails := 0
+
+
+func ck(c: bool, m: String) -> void:
+	print(("  ok  " if c else "  ÉCHEC  ") + m)
+	if not c:
+		fails += 1
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	# Classes résolues à l'exécution : les autoloads n'existent pas encore quand ce script est compilé.
+	var AT: GDScript = load("res://scripts/AdventureTerrain.gd")
+	var AW: GDScript = load("res://scripts/adventure3d/Adv3DWorld.gd")
+	var IW: GDScript = load("res://scripts/adventure_iso/AdvIsoWorld.gd")
+	var IE: GDScript = load("res://scripts/adventure_iso/AdvIsoExplorer.gd")
+	var IA: GDScript = load("res://scripts/adventure_iso/AdvIsoActor.gd")
+	var gs: Node = root.get_node("GameSettings")
+	var gm: Node = root.get_node("GameManager")
+	var pm: Node = root.get_node("ProgressionManager")
+
+	ck(ResourceLoader.exists("res://scenes/AdventureIso.tscn"), "scène AdventureIso.tscn présente")
+	ck(IW != null and IE != null and IA != null, "scripts du mode iso chargés")
+	ck(String(gs.ADVENTURE_SCENES.get("iso", "")) == "res://scenes/AdventureIso.tscn", "ADVENTURE_SCENES['iso'] = AdventureIso.tscn")
+	gm.active_save = {"adventure_view": "iso"}
+	ck(String(gs.call("adventure_scene")) == "res://scenes/AdventureIso.tscn", "vue iso → retour de combat en vue iso")
+	gm.active_save = {}
+	var menu_src: String = FileAccess.get_file_as_string("res://scripts/SaveSlotsUI.gd")
+	ck(menu_src.contains("res://scenes/AdventureIso.tscn") and menu_src.contains("\"iso\""), "bouton de mode « Iso (bêta) » dans Mes Parties")
+	ck(ResourceLoader.exists("res://assets/ui/modes/mode_iso.png"), "vignette du mode présente")
+
+	# Décor : déterministe, pourtour forestier, obstacles du terrain repris.
+	var t: Dictionary = AT.zone_terrain("foret_sylve")
+	var r1 := RandomNumberGenerator.new()
+	r1.seed = 5
+	var r2 := RandomNumberGenerator.new()
+	r2.seed = 5
+	var l1: Array = IW.decor_list(t, r1)
+	var l2: Array = IW.decor_list(t, r2)
+	ck(l1.size() > 500 and l1.size() == l2.size(), "liste de décor déterministe (%d éléments)" % l1.size())
+	var outside: int = 0
+	for e: Array in l1:
+		var c: Vector2i = AW.world_to_cell(Vector3(float(e[1]), 0.0, float(e[2])))
+		if not IW.in_zone(t, c):
+			outside += 1
+	ck(outside > 200, "forêt autour de la zone (%d arbres hors zone)" % outside)
+	ck(IW.decor_texture("oak1") != null and IW.decor_texture("grass1") != null, "sprites de décor de la Sylve chargés")
+
+	# Modèles 3D : héros (clips), PNJ, monstre sans squelette, repli Zimut.
+	var hero: Node3D = IA.hero("Sylvain", 2.0)
+	ck(String(hero.model_key) == "Sylvain" and hero.get("_ap") != null, "héros Sylvain : modèle 3D riggé avec animations")
+	var eng: Node3D = IA.hero("Artificier", 2.0)
+	ck(String(eng.model_key) == "Ingénieur", "classe Artificier → modèle 3D de l'Ingénieur")
+	var mob: Node3D = IA.monster("Forêt", 1.6)
+	ck(String(mob.model_key) == "Lutin" and bool(mob.is_static), "monstre de la Forêt : modèle 3D du lutin")
+	var unknown: Node3D = IA.hero("ClasseInconnue", 2.0)
+	ck(String(unknown.model_key) == "Zimut", "modèle inconnu → repli sur Zimut")
+	for n: Node in [hero, eng, mob, unknown]:
+		root.add_child(n)
+	await process_frame
+	for n2: Node in [hero, eng, mob, unknown]:
+		n2.queue_free()
+
+	# Partie d'Aventure et scène.
+	var d: Dictionary = pm.new_game(4, "IsoTest")
+	pm.rebuild_team(d, ["Sylvain", "Chasseur", "Tank"])
+	d["campaign_mode"] = "adventure"
+	pm.adventure_state(d)
+	ck(pm.write_save(4, d), "écriture de la partie (slot 4)")
+	gm.active_save = pm.load_save(4)
+	gm.active_slot = 4
+	var sc: Node = (load("res://scenes/AdventureIso.tscn") as PackedScene).instantiate()
+	root.add_child(sc)
+	await process_frame
+	await process_frame
+	ck(String(sc.zone_id) == "foret_sylve", "zone de départ : foret_sylve")
+	ck(String(gm.active_save.get("adventure_view", "")) == "iso", "vue mémorisée dans la partie : iso")
+	var ground: Node = sc.world_root.find_child("Ground", true, false)
+	ck(ground is MeshInstance3D and (ground as MeshInstance3D).mesh.get_surface_count() == 1, "sol isométrique : une seule maille")
+	var mm_count: int = sc.world_root.find_children("D_*", "MultiMeshInstance3D", true, false).size()
+	ck(mm_count >= 15, "décor en MultiMesh par image (%d)" % mm_count)
+	var ex: Node3D = sc.explorer
+	ck(ex.get_script() == IE, "explorateur iso")
+	ck(ex.camera.projection == Camera3D.PROJECTION_ORTHOGONAL, "caméra orthographique")
+	var fwd: Vector3 = -ex.camera.global_transform.basis.z
+	ck(absf(rad_to_deg(asin(-fwd.y)) - 30.0) < 1.0, "tangage 30° (projection 2:1 des tuiles) : %.1f°" % rad_to_deg(asin(-fwd.y)))
+	ck(ex.actor != null and String(ex.actor.model_key) == "Sylvain", "joueur : modèle 3D du héros de tête (%s)" % String(ex.actor.model_key if ex.actor != null else "?"))
+	ck(sc._cam_stick == null, "pas de stick de caméra")
+	ck(sc._npc != null and String(sc._npc.model_key) == "Druide", "PNJ druide en 3D dans la Sylve")
+	var any_mob: bool = false
+	for id: int in sc._mob_nodes.keys():
+		var nd: Node3D = sc._mob_nodes[id]
+		if nd.get_child_count() > 0 and nd.get_child(0).get("is_static") == true:
+			any_mob = true
+			break
+	ck(any_mob, "groupes de monstres en modèles 3D (%d groupes)" % sc._mob_nodes.size())
+
+	# Déplacement au toucher : point du sol sous l'écran, puis chemin de cases.
+	var vp_size: Vector2 = root.get_visible_rect().size
+	var gp: Variant = ex.ground_point(vp_size * 0.5)
+	ck(gp is Vector3 and absf((gp as Vector3).y) < 0.01, "toucher l'écran → point du sol")
+	var st: Vector2i = AW.world_to_cell(ex.position)
+	var dest: Vector2i = st
+	for dd: Vector2i in [Vector2i(4, 2), Vector2i(3, 3), Vector2i(5, 0), Vector2i(2, 4), Vector2i(0, 4)]:
+		if AT.walkable("foret_sylve", st + dd):
+			dest = st + dd
+			break
+	ck(dest != st, "case de destination praticable trouvée")
+	sc._declined_mobs.clear()
+	for id2: int in sc._mob_nodes.keys():
+		sc._declined_mobs[id2] = true        # pas de rencontre pendant le trajet du test
+	sc._npc_talked = true
+	ck(sc.go_to_world(AW.cell_center(dest)), "go_to : chemin trouvé")
+	ck(ex.has_path(), "chemin en cours")
+	var t0: int = Time.get_ticks_msec()
+	while ex.has_path() and Time.get_ticks_msec() - t0 < 8000:
+		await physics_frame
+	ck(not ex.has_path(), "chemin terminé")
+	ck(AW.world_to_cell(ex.position) == dest, "arrivé sur la case visée (%s)" % str(AW.world_to_cell(ex.position)))
+	ck(not ex.go_to(Vector3(-50.0, 0.0, -50.0)), "hors de la zone : pas de chemin")
+
+	# Grille d'entrée en combat, puis combat Tactique.
+	sc._light_arena(ex.position)
+	var arena: Node = sc.get_node_or_null("Arena")
+	ck(arena != null and arena.get_child_count() > 20, "grille de combat allumée au sol (%d cases)" % (arena.get_child_count() if arena != null else 0))
+	var mobs: Array = sc.manager.mobs()
+	ck(not mobs.is_empty(), "groupes de monstres présents")
+	if not mobs.is_empty():
+		sc._go_combat(mobs[0])
+		var sv: Dictionary = pm.load_save(4)
+		var adv: Dictionary = sv.get("adventure", {})
+		ck(String(adv.get("pending_challenge", "")).begins_with("mob:"), "combat lancé : pending_challenge « mob:… »")
+		ck(String(sv.get("adventure_view", "")) == "iso", "vue iso persistée pour le retour de combat")
+		ck(adv.has("pos3d"), "position sauvegardée (retour au même endroit)")
+	await process_frame
+	pm.delete_save(4)
+	print("RÉSULTAT : %s (%d échec(s))" % ["OK" if fails == 0 else "ÉCHEC", fails])
+	quit(1 if fails > 0 else 0)

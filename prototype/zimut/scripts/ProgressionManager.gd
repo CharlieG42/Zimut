@@ -882,7 +882,7 @@ func _source_label() -> String:
 	var f: String = sc.scene_file_path.get_file().get_basename()
 	var names: Dictionary = {"CardDuel": "Mode Cartes", "Settings": "Réglages", "SaveSlots": "Menu des parties", "Main": "Combat tactique",
 		"TeamSelection": "Équipe", "Forge": "Forge", "Stones": "Pierres", "Inventory": "Inventaire", "CharacterSheet": "Fiche héros",
-		"ConquestMap": "Conquête", "AdventureOpen3D": "Aventure 3D", "Adventure3D": "Aventure 3D", "Adventure": "Aventure 2D",
+		"ConquestMap": "Conquête", "AdventureOpen3D": "Aventure 3D", "AdventureIso": "Aventure iso", "Adventure3D": "Aventure 3D", "Adventure": "Aventure 2D",
 		"CityScreen": "Cité", "TeamEquipment": "Équipement"}
 	return String(names.get(f, f if f != "" else "Jeu"))
 

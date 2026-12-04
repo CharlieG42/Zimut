@@ -35,6 +35,16 @@ peaufinées avant d'en créer d'autres.
 - [ ] Capture des familiers (idée Rappelz).
 - [ ] Énigmes dans le monde 3D (aujourd'hui : par la carte 2D).
 
+### Vue « Iso (bêta) » façon Wakfu (voir `AVENTURE_ISO.md`)
+
+- [x] Première version : monde isométrique peint, héros/PNJ/monstres en modèles 3D, déplacement au toucher, grille de combat allumée au sol.
+- [ ] Combat **sur place** : jouer le combat Tactique sur la grille de la carte au lieu de changer de scène.
+- [ ] HUD aux couleurs de la maquette (panneaux sombres bordés d'or, barre d'actions en bas, quête suivie).
+- [ ] Décor propre à chaque Nation (aujourd'hui : sprites de la Sylve partout, seules les tuiles de sol changent).
+- [ ] Monstres 3D par espèce (aujourd'hui : lutin, yeti ou harpie selon le biome, quel que soit le nom du groupe).
+- [ ] Équipe visible qui suit le héros (modèles 3D des autres membres).
+- [ ] Mesure de fluidité sur téléphone (≈ 4 000 sprites de décor en 29 MultiMesh, 3 modèles 3D par groupe au plus).
+
 ## Mode Conquête
 
 Le mode est déjà riche (garnisons, gouverneurs, offensives, généraux, diplomatie, villes à 5 niveaux) :
