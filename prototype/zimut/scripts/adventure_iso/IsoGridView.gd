@@ -1,0 +1,846 @@
+class_name IsoGridView
+extends Node3D
+## IsoGridView.gd — Plateau du combat « sur la carte » (mode Iso, façon Wakfu).
+##
+## Remplace GridManager (vue 2D du combat Tactique) dans la scène IsoCombat, avec la même interface :
+## GameManager (règles), UIManager (HUD, sorts, timeline, résultat) et TurnManager (IA) fonctionnent sans
+## modification. La grille 10 × 10 de GameManager est posée sur la carte isométrique (une case de combat =
+## une tuile de sol, 1,5 m), les combattants sont les modèles 3D (AdvIsoActor), les cases à portée
+## s'allument au sol comme dans Wakfu.
+##
+## Interface reprise de GridManager : signal cell_clicked(x, y), init(), update_entity_display(),
+## refresh_highlights(), is_busy(), apply_biome(), show_start_zones(), show_threat(), grid_center(),
+## select_entity_from_timeline(). Les événements fx (move, cast, damage…) sont joués dans l'ordre et
+## is_busy() reste vrai pendant ce temps (l'IA et le HUD attendent la fin des animations).
+
+signal cell_clicked(x: int, y: int)
+signal hover_changed(pos: Vector2i)
+
+const STEP := 1.5                    # côté d'une case de combat (m) = une tuile de sol
+const UNIT_H := 2.1                  # hauteur des héros (m)
+const MOVE_STEP := 0.26              # durée d'un pas d'une case (s)
+const GRID_2D := preload("res://scripts/GridManager.gd")   # texte d'aperçu des dégâts (fonction statique)
+
+var game_manager: Node = null
+var origin: Vector3 = Vector3.ZERO   # coin du plateau (case 0,0 côté x/z min avant retournement)
+var flip_x: bool = false
+var flip_z: bool = false
+var biome: String = "Forêt"
+var hover_cell: Vector2i = Vector2i(-1, -1)
+## Non vide quand le plateau est construit (GameManager et UIManager testent cell_nodes.is_empty()).
+var cell_nodes: Array = []
+
+var _cells: Dictionary = {}          # Vector2i -> MeshInstance3D
+var _mats: Dictionary = {}           # Vector2i -> StandardMaterial3D
+var views: Dictionary = {}           # uid -> Node3D (unité)
+var _queue: Array = []
+var _pumping: bool = false
+var _dirty: bool = false
+var _gen: int = 0
+var _threat_of: Dictionary = {}
+var _confirm_tap: bool = false
+var _press_pos: Vector2 = Vector2.ZERO
+var _cam: Camera3D = null
+
+static var _frame_tex: Texture2D = null
+static var _ring_tex: Texture2D = null
+
+
+func init(manager: Node) -> void:
+	game_manager = manager
+	_confirm_tap = DisplayServer.is_touchscreen_available()
+	game_manager.fx.connect(_on_fx)
+	game_manager.spell_selected.connect(func(_s: Variant) -> void: refresh_highlights())
+	game_manager.turn_changed.connect(func(_t: int) -> void: refresh_highlights())
+	game_manager.state_changed.connect(func() -> void: refresh_highlights())
+	_build_cells()
+
+
+func set_camera(cam: Camera3D) -> void:
+	_cam = cam
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Repère : case de combat <-> monde
+# ═══════════════════════════════════════════════════════════════════════
+
+func size_n() -> int:
+	return int(game_manager.GRID_SIZE) if game_manager != null else 10
+
+
+func cell_world(c: Vector2i) -> Vector3:
+	var n: int = size_n()
+	var gx: int = n - 1 - c.x if flip_x else c.x
+	var gz: int = n - 1 - c.y if flip_z else c.y
+	return origin + Vector3((float(gx) + 0.5) * STEP, 0.0, (float(gz) + 0.5) * STEP)
+
+
+func world_cell(p: Vector3) -> Vector2i:
+	var n: int = size_n()
+	var gx: int = floori((p.x - origin.x) / STEP)
+	var gz: int = floori((p.z - origin.z) / STEP)
+	var c := Vector2i(n - 1 - gx if flip_x else gx, n - 1 - gz if flip_z else gz)
+	return c if _valid(c) else Vector2i(-1, -1)
+
+
+func grid_center() -> Vector2:
+	var w: Vector3 = origin + Vector3(float(size_n()) * STEP * 0.5, 0.0, float(size_n()) * STEP * 0.5)
+	return Vector2(w.x, w.z)
+
+
+func center_world() -> Vector3:
+	var g: Vector2 = grid_center()
+	return Vector3(g.x, 0.0, g.y)
+
+
+func _valid(c: Vector2i) -> bool:
+	return c.x >= 0 and c.y >= 0 and c.x < size_n() and c.y < size_n()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Cases au sol
+# ═══════════════════════════════════════════════════════════════════════
+
+func _build_cells() -> void:
+	for c: Node in _cells.values():
+		c.queue_free()
+	_cells.clear()
+	_mats.clear()
+	cell_nodes = []
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(STEP * 0.94, STEP * 0.94)
+	for y: int in range(size_n()):
+		var row: Array = []
+		for x: int in range(size_n()):
+			var c := Vector2i(x, y)
+			var mi := MeshInstance3D.new()
+			mi.mesh = pm
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_texture = _frame_texture()
+			mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			mat.render_priority = 1
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.position = cell_world(c) + Vector3(0.0, 0.03, 0.0)
+			add_child(mi)
+			_cells[c] = mi
+			_mats[c] = mat
+			row.append(mi)
+		cell_nodes.append(row)
+
+
+func apply_biome(b: String) -> void:
+	biome = b
+
+
+func show_start_zones() -> void:
+	# Les cercles d'équipe sous les unités suffisent : rien de plus au démarrage.
+	refresh_highlights()
+
+
+## Cadre de case : bord net, intérieur léger (la couleur de la case module l'ensemble).
+static func _frame_texture() -> Texture2D:
+	if _frame_tex != null:
+		return _frame_tex
+	var n: int = 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y: int in range(n):
+		for x: int in range(n):
+			var d: int = mini(mini(x, y), mini(n - 1 - x, n - 1 - y))
+			var a: float = 1.0 if d < 4 else (0.55 if d < 6 else 0.32)
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	img.generate_mipmaps()
+	_frame_tex = ImageTexture.create_from_image(img)
+	return _frame_tex
+
+
+static func _ring_texture() -> Texture2D:
+	if _ring_tex != null:
+		return _ring_tex
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0.0))
+	g.set_color(1, Color(1, 1, 1, 0.0))
+	g.add_point(0.55, Color(1, 1, 1, 0.18))
+	g.add_point(0.78, Color(1, 1, 1, 1.0))
+	g.add_point(0.9, Color(1, 1, 1, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 128
+	gt.height = 128
+	_ring_tex = gt
+	return gt
+
+
+func _clear_cells() -> Dictionary:
+	var st: Dictionary = {}
+	for c: Vector2i in _cells.keys():
+		st[c] = ""
+	return st
+
+
+func refresh_highlights() -> void:
+	if game_manager == null or _cells.is_empty():
+		return
+	var state: Dictionary = _clear_cells()
+	for v: Node3D in views.values():
+		_set_preview(v, "")
+	if not is_busy() and game_manager.can_player_act():
+		var e: Dictionary = game_manager.active_entity
+		var spell: Variant = game_manager.selected_spell
+		if spell == null:
+			var reach: Dictionary = game_manager.compute_reach(e)
+			for c: Vector2i in (reach["cost"] as Dictionary).keys():
+				if c != game_manager.pos_of(e):
+					state[c] = "move"
+			if _valid(hover_cell) and (reach["cost"] as Dictionary).has(hover_cell) and hover_cell != game_manager.pos_of(e):
+				for p: Vector2i in game_manager.reach_path(reach, game_manager.pos_of(e), hover_cell):
+					state[p] = "path"
+		else:
+			var p2: Dictionary = Combat.parse(spell)
+			for c2: Vector2i in game_manager.spell_range_cells(e, spell):
+				state[c2] = "range"
+				if game_manager.validate_cast(e, spell, c2) == "":
+					var ally: bool = p2["target"] == "ally" or p2["target"] == "self" or p2["kind"] == "heal" or p2["kind"] == "buff"
+					state[c2] = "ally" if ally else "target"
+			if _valid(hover_cell) and game_manager.validate_cast(e, spell, hover_cell) == "":
+				for c3: Vector2i in game_manager.get_aoe_cells(e, spell, hover_cell):
+					state[c3] = "aoe"
+					var t: Dictionary = game_manager.entity_at(c3)
+					var tv: Node3D = _view(t) if not t.is_empty() else null
+					if tv == null:
+						continue
+					if p2["kind"] == "attack" and t["team"] != e["team"]:
+						_set_preview(tv, GRID_2D.damage_preview_text(game_manager.estimate_damage_range(e, spell, t), int(t["current_pv"])))
+					elif p2["kind"] == "heal" and t["team"] == e["team"] and int(p2["heal"]) > 0:
+						_set_preview(tv, "+%d" % roundi(float(p2["heal"]) * (1.0 + float(e.get("intelligence", 0)) / 300.0)))
+	if not _threat_of.is_empty():
+		for c4: Vector2i in _threat_cells(_threat_of):
+			if String(state.get(c4, "")) == "":
+				state[c4] = "threat"
+	for c5: Vector2i in _cells.keys():
+		_paint(c5, String(state[c5]))
+
+
+func _paint(c: Vector2i, st: String) -> void:
+	var mi: MeshInstance3D = _cells[c]
+	var mat: StandardMaterial3D = _mats[c]
+	var obs: String = String(game_manager.obstacles.get(c, ""))
+	mi.visible = obs == ""
+	var col: Color
+	match st:
+		"move": col = Color(0.45, 0.95, 0.45, 0.62)
+		"path": col = Color(0.75, 1.0, 0.55, 0.95)
+		"range": col = Color(0.45, 0.70, 1.0, 0.40)
+		"target": col = Color(0.35, 0.62, 1.0, 0.85)
+		"ally": col = Color(0.35, 0.95, 0.85, 0.80)
+		"aoe": col = Color(1.0, 0.55, 0.25, 0.95)
+		"threat": col = Color(1.0, 0.30, 0.25, 0.50)
+		_: col = Color(1.0, 0.98, 0.88, 0.22)
+	if c == hover_cell and st != "":
+		col = col.lightened(0.25)
+		col.a = minf(1.0, col.a + 0.1)
+	elif c == hover_cell:
+		col = Color(1.0, 0.92, 0.55, 0.55)
+	mat.albedo_color = col
+
+
+func _threat_cells(e: Dictionary) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if e.is_empty() or not game_manager.is_alive(e):
+		return out
+	var reach: Dictionary = game_manager.compute_reach(e, int(e.get("pm", e.get("current_pm", 3))))
+	for c: Vector2i in (reach["cost"] as Dictionary).keys():
+		out.append(c)
+	return out
+
+
+func show_threat(e: Dictionary) -> void:
+	_threat_of = e
+	refresh_highlights()
+
+
+func select_entity_from_timeline(cell: Vector2i) -> void:
+	if game_manager == null or not _valid(cell):
+		return
+	if _confirm_tap and cell != hover_cell:
+		_set_hover(cell)
+		return
+	_set_hover(cell)
+	cell_clicked.emit(cell.x, cell.y)
+
+
+func _set_hover(c: Vector2i) -> void:
+	if not _valid(c):
+		c = Vector2i(-1, -1)
+	if c == hover_cell:
+		return
+	hover_cell = c
+	hover_changed.emit(c)
+	refresh_highlights()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Entrées : toucher le sol = choisir une case
+# ═══════════════════════════════════════════════════════════════════════
+
+func screen_cell(pos: Vector2) -> Vector2i:
+	if _cam == null:
+		return Vector2i(-1, -1)
+	var o: Vector3 = _cam.project_ray_origin(pos)
+	var n: Vector3 = _cam.project_ray_normal(pos)
+	if absf(n.y) < 0.0001:
+		return Vector2i(-1, -1)
+	var p: Vector3 = o + n * (-o.y / n.y)
+	return world_cell(p)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if game_manager == null or _cells.is_empty():
+		return
+	if event is InputEventMouseMotion and not _confirm_tap:
+		_set_hover(screen_cell((event as InputEventMouseMotion).position))
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			if game_manager.selected_spell != null and game_manager.can_player_act():
+				game_manager.selected_spell = null
+				game_manager.spell_selected.emit(null)
+			return
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if mb.pressed:
+			_press_pos = mb.position
+			var e0: Dictionary = game_manager.entity_at(screen_cell(mb.position))
+			if not e0.is_empty() and String(e0.get("team", "")) != "player":
+				show_threat(e0)
+			return
+		if not _threat_of.is_empty():
+			show_threat({})
+		if mb.position.distance_to(_press_pos) > 30.0:
+			return
+		var c: Vector2i = screen_cell(mb.position)
+		if not _valid(c):
+			return
+		if _confirm_tap and c != hover_cell:
+			_set_hover(c)      # 1er toucher : aperçu (chemin, zone du sort), 2e : confirmation
+			return
+		_set_hover(c)
+		cell_clicked.emit(c.x, c.y)
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Unités : modèles 3D posés sur les cases
+# ═══════════════════════════════════════════════════════════════════════
+
+func is_busy() -> bool:
+	return _pumping or not _queue.is_empty()
+
+
+func update_entity_display() -> void:
+	if game_manager == null or _cells.is_empty():
+		return
+	if is_busy():
+		_dirty = true
+		return
+	_sync_now()
+
+
+func _sync_now() -> void:
+	_dirty = false
+	var alive: Dictionary = {}
+	for e: Dictionary in game_manager.all_entities():
+		var uid: int = int(e["uid"])
+		alive[uid] = true
+		var v: Node3D = _ensure_view(e)
+		v.set_meta("entity", e)
+		v.position = cell_world(game_manager.pos_of(e))
+		_update_label(v, e)
+	for uid2: int in views.keys():
+		if not alive.has(uid2) and not bool((views[uid2] as Node3D).get_meta("dying", false)):
+			(views[uid2] as Node3D).queue_free()
+			views.erase(uid2)
+	refresh_highlights()
+
+
+func _view(e: Dictionary) -> Node3D:
+	var uid: int = int(e.get("uid", -1))
+	if views.has(uid) and is_instance_valid(views[uid]):
+		return views[uid]
+	return null
+
+
+func _ensure_view(e: Dictionary) -> Node3D:
+	var v: Node3D = _view(e)
+	if v != null:
+		return v
+	v = Node3D.new()
+	v.name = "U%d" % int(e["uid"])
+	var small: bool = String(e.get("entity_type", "")) == "Summon" or String(e.get("mech", "")) != ""
+	var h: float = UNIT_H * (0.7 if small else (1.25 if bool(e.get("boss", false)) else 1.0))
+	if String(e.get("team", "")) == "enemy" and not bool(e.get("boss", false)) and not small:
+		h = UNIT_H * 0.9
+	var body: Node3D = _make_body(e, h)
+	body.name = "Body"
+	v.add_child(body)
+	# Cercle d'équipe au sol
+	var ring := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(STEP * 0.95, STEP * 0.95)
+	ring.mesh = pm
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.albedo_texture = _ring_texture()
+	rm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	rm.render_priority = 2
+	rm.albedo_color = _team_color(e)
+	ring.material_override = rm
+	ring.position.y = 0.05
+	ring.name = "Ring"
+	v.add_child(ring)
+	v.add_child(AdvIsoWorld.make_shadows([Vector3(0.0, 0.0, 0.5)]))
+	# PV et aperçu de dégâts au-dessus de la tête
+	var lbl := Label3D.new()
+	lbl.name = "HP"
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.fixed_size = true
+	lbl.pixel_size = 0.0014
+	lbl.font_size = 30
+	lbl.outline_size = 10
+	lbl.outline_modulate = Color(0, 0, 0, 0.9)
+	lbl.position = Vector3(0.0, h + 0.35, 0.0)
+	lbl.render_priority = 5
+	v.add_child(lbl)
+	var pv := Label3D.new()
+	pv.name = "Preview"
+	pv.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	pv.no_depth_test = true
+	pv.fixed_size = true
+	pv.pixel_size = 0.0016
+	pv.font_size = 34
+	pv.outline_size = 12
+	pv.modulate = Color(1.0, 0.45, 0.35)
+	pv.outline_modulate = Color(0.2, 0.0, 0.0, 0.95)
+	pv.position = Vector3(0.0, h + 0.85, 0.0)
+	pv.render_priority = 6
+	v.add_child(pv)
+	v.set_meta("height", h)
+	v.position = cell_world(game_manager.pos_of(e))
+	_face_cell(v, e, Vector2i(int(e["x"]), int(e["y"])) + (e.get("facing", Vector2i(1, 0)) as Vector2i))
+	add_child(v)
+	views[int(e["uid"])] = v
+	return v
+
+
+## Modèle 3D si l'entité en a un (héros, boss, monstres de biome) ; sinon son sprite de combat en carte verticale.
+func _make_body(e: Dictionary, h: float) -> Node3D:
+	var key: String = Hero3D.model_key(e, biome)
+	if key != "":
+		return AdvIsoActor.hero(key, h)
+	if String(e.get("team", "")) == "enemy" and String(e.get("entity_type", "")) != "Summon" and String(e.get("mech", "")) == "":
+		var tex0: Texture2D = _sprite_texture(e)
+		if tex0 == null:
+			return AdvIsoActor.monster(biome, h)
+	var tex: Texture2D = _sprite_texture(e)
+	if tex == null:
+		return AdvIsoActor.monster(biome, h)
+	var holder := Node3D.new()
+	var spr := Sprite3D.new()
+	spr.texture = tex
+	spr.pixel_size = h / float(tex.get_height())
+	spr.centered = true
+	spr.offset = Vector2(0.0, float(tex.get_height()) * 0.5)
+	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	spr.shaded = false
+	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	holder.add_child(spr)
+	return holder
+
+
+func _sprite_texture(e: Dictionary) -> Texture2D:
+	var ev := EntityView.new()
+	ev.entity = e
+	var tex: Texture2D = null
+	if ev.has_method("_find_texture"):
+		tex = ev.call("_find_texture")
+	ev.free()
+	return tex
+
+
+func _team_color(e: Dictionary) -> Color:
+	match String(e.get("team", "")):
+		"player":
+			return Color(0.35, 0.65, 1.0, 0.95) if String(e.get("entity_type", "")) != "Summon" else Color(0.35, 0.90, 0.60, 0.95)
+		"enemy":
+			return Color(1.0, 0.35, 0.28, 0.95)
+	return Color(0.9, 0.9, 0.9, 0.9)
+
+
+func _update_label(v: Node3D, e: Dictionary) -> void:
+	var lbl: Label3D = v.get_node_or_null("HP")
+	if lbl == null:
+		return
+	lbl.text = str(maxi(0, int(e["current_pv"])))
+	var ratio: float = float(game_manager.hp_ratio(e))
+	lbl.modulate = Color(0.55, 0.85, 1.0) if String(e.get("team", "")) == "player" else Color(1.0, 0.70, 0.62)
+	if ratio < 0.3:
+		lbl.modulate = Color(1.0, 0.35, 0.3)
+	var ring: MeshInstance3D = v.get_node_or_null("Ring")
+	if ring != null:
+		var active: bool = not game_manager.active_entity.is_empty() and int(game_manager.active_entity.get("uid", -1)) == int(e["uid"])
+		ring.scale = Vector3.ONE * (1.18 if active else 1.0)
+		var rm: StandardMaterial3D = ring.material_override
+		var col: Color = _team_color(e)
+		rm.albedo_color = col.lightened(0.35) if active else col
+
+
+func _set_preview(v: Node3D, txt: String) -> void:
+	var pv: Label3D = v.get_node_or_null("Preview")
+	if pv != null:
+		pv.text = txt
+		pv.modulate = Color(0.55, 1.0, 0.55) if txt.begins_with("+") else Color(1.0, 0.45, 0.35)
+
+
+func _body(v: Node3D) -> Node3D:
+	return v.get_node_or_null("Body")
+
+
+func _face_cell(v: Node3D, e: Dictionary, target: Vector2i) -> void:
+	var from: Vector3 = cell_world(game_manager.pos_of(e)) if game_manager != null else v.position
+	var to: Vector3 = cell_world(target)
+	var d: Vector3 = to - from
+	if Vector2(d.x, d.z).length() < 0.01:
+		return
+	var b: Node3D = _body(v)
+	if b != null:
+		b.rotation.y = atan2(d.x, d.z)
+
+
+func _face_point(v: Node3D, p: Vector3) -> void:
+	var d: Vector3 = p - v.position
+	if Vector2(d.x, d.z).length() < 0.01:
+		return
+	var b: Node3D = _body(v)
+	if b != null:
+		b.rotation.y = atan2(d.x, d.z)
+
+
+func _role(v: Node3D, role: String) -> float:
+	var b: Node3D = _body(v)
+	if b is AdvIsoActor:
+		return (b as AdvIsoActor).play_role(role)
+	return 0.0
+
+
+func _set_moving(v: Node3D, amt: float) -> void:
+	var b: Node3D = _body(v)
+	if b is AdvIsoActor:
+		(b as AdvIsoActor).set_moving(amt)
+
+
+## Unités à dégager du décor (l'unité active d'abord), 8 au plus.
+func focus_points() -> Array:
+	var out: Array = [focus_point()]
+	for v: Node3D in views.values():
+		if is_instance_valid(v) and out.size() < 8 and v.position.distance_to(out[0]) > 0.1:
+			out.append(v.position)
+	return out
+
+
+## Point d'attention (pour l'ajourage du décor) : l'unité dont c'est le tour.
+func focus_point() -> Vector3:
+	var e: Dictionary = game_manager.active_entity if game_manager != null else {}
+	var v: Node3D = _view(e) if not e.is_empty() else null
+	return v.position if v != null else center_world()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  File d'événements animés
+# ═══════════════════════════════════════════════════════════════════════
+
+func _on_fx(kind: String, data: Dictionary) -> void:
+	if kind == "error":
+		Sfx.play("error")
+		return
+	if kind == "click":
+		Sfx.play("click")
+		return
+	if kind == "banner":
+		return
+	_queue.append([kind, data])
+	if not _pumping:
+		_pump()
+
+
+func _pump() -> void:
+	_pumping = true
+	var gen: int = _gen
+	while not _queue.is_empty():
+		var ev: Array = _queue.pop_front()
+		await _play(String(ev[0]), ev[1])
+		if not is_inside_tree() or gen != _gen:
+			return
+	_pumping = false
+	_sync_now()
+	game_manager.state_changed.emit()
+
+
+func _wait(sec: float) -> void:
+	if not is_inside_tree() or sec <= 0.0:
+		return
+	await get_tree().create_timer(sec).timeout
+
+
+func _play(kind: String, d: Dictionary) -> void:
+	match kind:
+		"turn":
+			Sfx.play("turn")
+			var te: Dictionary = d.get("entity", {})
+			_sync_labels()
+			if not te.is_empty() and _view(te) != null:
+				_pulse(_view(te).position, _team_color(te), 0.5)
+			await _wait(0.2)
+		"move":
+			await _play_move(d)
+		"teleport", "push":
+			await _play_slide(d)
+		"cast":
+			await _play_cast(d)
+		"damage":
+			await _play_damage(d)
+		"heal":
+			var t: Dictionary = d.get("target", {})
+			var v: Node3D = _view(t)
+			if v != null:
+				_float(v, String(d.get("text", "+%d" % int(d.get("amount", 0)))), Color(0.5, 1.0, 0.5), 38)
+				_pulse(v.position, Color(0.5, 1.0, 0.55), 0.5)
+				_update_hp(v, t, int(d.get("pv_after", t.get("current_pv", 0))))
+			Sfx.play("heal", -4.0)
+			await _wait(0.3)
+		"status":
+			var st: Dictionary = d.get("target", {})
+			var sv: Node3D = _view(st)
+			if sv != null:
+				_float(sv, String(d.get("text", "")), d.get("color", Color(1, 1, 0.6)) as Color, 26)
+			await _wait(0.1)
+		"death":
+			await _play_death(d)
+		"summon":
+			var se: Dictionary = d.get("entity", {})
+			var nv: Node3D = _ensure_view(se)
+			nv.scale = Vector3.ONE * 0.05
+			var tw: Tween = create_tween()
+			tw.tween_property(nv, "scale", Vector3.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			_pulse(nv.position, Color(0.6, 1.0, 0.7), 0.6)
+			Sfx.play("summon", -3.0)
+			await _wait(0.35)
+		"trap_trigger", "beacon", "glyph_set", "trap_set":
+			Sfx.play("trap", -4.0)
+			await _wait(0.15)
+		_:
+			await _wait(0.05)
+
+
+func _sync_labels() -> void:
+	for v: Node3D in views.values():
+		var e: Dictionary = v.get_meta("entity", {})
+		if not e.is_empty():
+			_update_label(v, e)
+
+
+func _play_move(d: Dictionary) -> void:
+	var e: Dictionary = d.get("entity", {})
+	var v: Node3D = _view(e)
+	if v == null:
+		return
+	var path: Array = d.get("path", [])
+	_set_moving(v, 1.0)
+	for c: Vector2i in path:
+		var to: Vector3 = cell_world(c)
+		_face_point(v, to)
+		var tw: Tween = create_tween()
+		tw.tween_property(v, "position", to, MOVE_STEP)
+		await tw.finished
+		if not is_inside_tree():
+			return
+	_set_moving(v, 0.0)
+	Sfx.play("step", -6.0)
+
+
+func _play_slide(d: Dictionary) -> void:
+	var e: Dictionary = d.get("entity", {})
+	var v: Node3D = _view(e)
+	if v == null:
+		return
+	var to_c: Vector2i
+	if d.has("to"):
+		to_c = d["to"]
+	else:
+		var path: Array = d.get("path", [])
+		to_c = path[path.size() - 1] if not path.is_empty() else game_manager.pos_of(e)
+	var tw: Tween = create_tween()
+	tw.tween_property(v, "position", cell_world(to_c), 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await tw.finished
+	if bool(d.get("collided", false)):
+		_role(v, "hit")
+		Sfx.play("hit", -3.0)
+
+
+func _play_cast(d: Dictionary) -> void:
+	var caster: Dictionary = d.get("caster", {})
+	var v: Node3D = _view(caster)
+	var to_c: Vector2i = d.get("to", Vector2i(-1, -1))
+	var to_w: Vector3 = cell_world(to_c) if _valid(to_c) else (v.position if v != null else center_world())
+	var col: Color = _kind_color(String(d.get("kind", "attack")), String(d.get("dtype", "phys")))
+	if v != null:
+		_face_point(v, to_w)
+		var ranged: bool = bool(d.get("ranged", false))
+		var dur: float = _role(v, "cast" if ranged or String(d.get("kind", "")) != "attack" else "attack")
+		Sfx.play("cast" if ranged else "swing", -3.0)
+		await _wait(minf(0.45, dur * 0.55) if dur > 0.0 else 0.2)
+		if ranged:
+			await _projectile(v.position + Vector3(0.0, float(v.get_meta("height", 2.0)) * 0.6, 0.0), to_w + Vector3(0.0, 1.0, 0.0), col)
+	for c: Vector2i in (d.get("cells", []) as Array):
+		_pulse(cell_world(c), col, 0.45)
+	await _wait(0.12)
+
+
+func _play_damage(d: Dictionary) -> void:
+	var t: Dictionary = d.get("target", {})
+	var v: Node3D = _view(t)
+	if v == null:
+		return
+	var crit: bool = bool(d.get("crit", false))
+	_float(v, ("-%d !" if crit else "-%d") % int(d.get("amount", 0)), Color(1.0, 0.85, 0.3) if crit else Color(1.0, 0.45, 0.35), 44 if crit else 38)
+	_role(v, "hit")
+	_flash(v)
+	_update_hp(v, t, int(d.get("pv_after", t.get("current_pv", 0))))
+	Sfx.play("hit", -2.0 if crit else -4.0)
+	await _wait(0.28 if crit else 0.18)
+
+
+func _play_death(d: Dictionary) -> void:
+	var e: Dictionary = d.get("entity", {})
+	var v: Node3D = _view(e)
+	if v == null:
+		return
+	v.set_meta("dying", true)
+	var dur: float = _role(v, "dead")
+	Sfx.play("death", -3.0)
+	var lbl: Label3D = v.get_node_or_null("HP")
+	if lbl != null:
+		lbl.visible = false
+	var ring: Node3D = v.get_node_or_null("Ring")
+	if ring != null:
+		ring.visible = false
+	await _wait(maxf(0.5, minf(dur, 1.0)))
+	var tw: Tween = create_tween()
+	tw.tween_property(v, "position:y", -0.6, 0.6)
+	tw.tween_callback(func() -> void:
+		views.erase(int(e.get("uid", -1)))
+		v.queue_free())
+
+
+func _update_hp(v: Node3D, e: Dictionary, pv: int) -> void:
+	var lbl: Label3D = v.get_node_or_null("HP")
+	if lbl != null:
+		lbl.text = str(maxi(0, pv))
+	e = e
+
+
+func _kind_color(kind: String, dtype: String) -> Color:
+	if kind == "heal":
+		return Color(0.5, 1.0, 0.55)
+	if kind == "buff":
+		return Color(1.0, 0.9, 0.45)
+	if kind == "summon":
+		return Color(0.6, 1.0, 0.75)
+	return Color(0.65, 0.75, 1.0) if dtype == "mag" else Color(1.0, 0.75, 0.45)
+
+
+# ── petits effets ─────────────────────────────────────────────────────
+
+func _float(v: Node3D, txt: String, col: Color, size: int) -> void:
+	if txt == "":
+		return
+	var l := Label3D.new()
+	l.text = txt
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = true
+	l.pixel_size = 0.0016
+	l.font_size = size
+	l.outline_size = 12
+	l.modulate = col
+	l.outline_modulate = Color(0.1, 0.02, 0.0, 0.95)
+	l.render_priority = 8
+	add_child(l)
+	var h: float = float(v.get_meta("height", 2.0))
+	l.position = v.position + Vector3(randf_range(-0.2, 0.2), h + 0.3, 0.0)
+	var tw: Tween = create_tween().set_parallel(true)
+	tw.tween_property(l, "position:y", l.position.y + 1.2, 0.9).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.45)
+	tw.chain().tween_callback(l.queue_free)
+
+
+func _pulse(p: Vector3, col: Color, life: float) -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(STEP, STEP)
+	mi.mesh = pm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = _ring_texture()
+	m.albedo_color = col
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.render_priority = 3
+	mi.material_override = m
+	mi.position = p + Vector3(0.0, 0.06, 0.0)
+	add_child(mi)
+	var tw: Tween = create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * 2.2, life)
+	tw.tween_property(m, "albedo_color:a", 0.0, life)
+	tw.chain().tween_callback(mi.queue_free)
+
+
+func _projectile(from: Vector3, to: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.16
+	sm.height = 0.32
+	mi.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = col.lightened(0.3)
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = 2.5
+	mi.material_override = m
+	mi.position = from
+	add_child(mi)
+	var dist: float = from.distance_to(to)
+	var dur: float = clampf(dist / 16.0, 0.12, 0.45)
+	var tw: Tween = create_tween()
+	tw.tween_method(func(t: float) -> void:
+		var p: Vector3 = from.lerp(to, t)
+		p.y += sin(t * PI) * minf(1.6, dist * 0.18)
+		mi.position = p, 0.0, 1.0, dur)
+	await tw.finished
+	mi.queue_free()
+
+
+func _flash(v: Node3D) -> void:
+	var b: Node3D = _body(v)
+	if b == null:
+		return
+	var tw: Tween = create_tween()
+	tw.tween_property(b, "scale", Vector3(1.08, 0.92, 1.08), 0.06)
+	tw.tween_property(b, "scale", Vector3.ONE, 0.12)

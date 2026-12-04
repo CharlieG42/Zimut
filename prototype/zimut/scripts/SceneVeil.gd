@@ -87,7 +87,7 @@ func _on_scene_changed() -> void:
 	var biome: String = ""
 	var title: String = ""
 	var sub: String = ""
-	if path.ends_with("Main.tscn"):
+	if path.ends_with("Main.tscn") or path.ends_with("IsoCombat.tscn"):
 		biome = String(_autoload("GameManager", "fight_biome", "Forêt"))
 		title = "⚔  Combat"
 		sub = _nation_line(biome)

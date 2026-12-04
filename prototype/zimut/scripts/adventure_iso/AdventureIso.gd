@@ -9,7 +9,8 @@ extends "res://scripts/adventure3d/AdventureOpen3D.gd"
 ##   - les commandes : toucher le sol pour s'y rendre (le stick reste disponible en bas à gauche),
 ##     pincer / molette pour zoomer, plus de rotation de caméra ;
 ##   - les monstres et le PNJ : vrais modèles 3D (AdvIsoActor) ;
-##   - l'entrée en combat : la grille de combat s'allume au sol avant de passer au combat Tactique.
+##   - le combat : façon Wakfu, joué SUR la carte à l'endroit de la rencontre (IsoCombat), après que la
+##     grille de combat s'est allumée au sol.
 ## La vue est mémorisée dans la sauvegarde (adventure_view = "iso") : on revient ici après chaque combat.
 ##
 ## Lancement : « Mes Parties » → bouton de mode « Iso (bêta) ».
@@ -76,28 +77,7 @@ func _ready() -> void:
 # ═══════════════════════════════════════════════════════════════════════
 
 func _build_environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.13, 0.20, 0.10)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.86, 0.88, 0.84)
-	env.ambient_light_energy = 0.75
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	env.glow_enabled = not GfxQuality.low()
-	env.glow_intensity = 0.35
-	env.glow_bloom = 0.0
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.06
-	env.adjustment_contrast = 1.04
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 0.9
-	sun.rotation_degrees = Vector3(-55.0, -20.0, 0.0)
-	sun.shadow_enabled = false
-	add_child(sun)
+	AdvIsoWorld.make_environment(self)
 
 
 func _build_explorer() -> void:
@@ -404,37 +384,69 @@ func _start_mob_combat(g: Dictionary) -> void:
 
 
 func _go_combat(g: Dictionary) -> void:
-	super._start_mob_combat(g)
+	var team_data: Array = combat_team()
+	if team_data.is_empty():
+		super._start_mob_combat(g)     # pas d'équipe utilisable : écran d'équipe habituel
+		return
+	_emote("surpris")
+	_save_position()
+	manager.start_mob_combat(g)
+	GameManager.fight_biome = manager.zone_biome()
+	GameManager.set_custom_team(team_data)
+	var mob_pos: Vector3 = Adv3DWorld.cell_center(AdventureMobs.pos_of(g))
+	IsoCombat.pending = {"zone_id": zone_id, "center": (explorer.position + mob_pos) * 0.5,
+		"player": explorer.position, "mob": mob_pos}
+	_leave_to("res://scenes/IsoCombat.tscn")
 
 
-## Cases de combat (losanges) autour du point de rencontre, allumées en vague depuis le centre.
+## Équipe de la partie, comme l'écran d'équipe la préparerait (sans le passer : on combat sur place).
+## Les héros retenus en Conquête (gouverneurs, lieutenants) restent à l'écart. Vide si personne n'est disponible.
+static func combat_team() -> Array:
+	var save: Dictionary = GameManager.active_save
+	if save.is_empty():
+		return []
+	var ts: Object = (load("res://scripts/TeamSelectionUI.gd") as GDScript).new()
+	var classes: Array[String] = []
+	for m: Dictionary in save.get("team", []):
+		var c: String = String(m.get("classe", ""))
+		if c != "" and not classes.has(c) and not ts.call("_is_stationed", c):
+			classes.append(c)
+	var out: Array = []
+	if not classes.is_empty():
+		var picked: Array[String] = []
+		picked.assign(classes.slice(0, 3))
+		ts.set("team", picked)
+		out = ts.call("_build_custom_team")
+	(ts as Node).free()
+	return out
+
+
+## Cases du plateau de combat (le même découpage qu'IsoCombat), allumées en vague depuis le centre.
 func _light_arena(center: Vector3) -> void:
 	var root := Node3D.new()
 	root.name = "Arena"
 	add_child(root)
-	var half: float = Adv3DWorld.CELL / float(AdvIsoWorld.SUB)
-	var c0: Vector2i = Vector2i(floori(center.x / half), floori(center.z / half))
-	var r: int = ARENA_RADIUS * AdvIsoWorld.SUB
+	var half: float = IsoGridView.STEP
+	var c0 := Vector2i(roundi(center.x / half), roundi(center.z / half))
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(half * 0.9, half * 0.9)
-	for dz: int in range(-r, r + 1):
-		for dx: int in range(-r, r + 1):
-			var dist: float = Vector2(dx, dz).length()
-			if dist > float(r) + 0.3:
-				continue
-			var p := Vector3((float(c0.x + dx) + 0.5) * half, 0.05, (float(c0.y + dz) + 0.5) * half)
+	pm.size = Vector2(half * 0.92, half * 0.92)
+	for gz: int in range(10):
+		for gx: int in range(10):
+			var p := Vector3((float(c0.x - 5 + gx) + 0.5) * half, 0.05, (float(c0.y - 5 + gz) + 0.5) * half)
 			if not Adv3DWorld.point_walkable(terrain, p):
 				continue
+			var dist: float = Vector2(float(gx) - 4.5, float(gz) - 4.5).length()
 			var mi := MeshInstance3D.new()
 			mi.mesh = pm
 			var mat := StandardMaterial3D.new()
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_texture = IsoGridView._frame_texture()
 			mat.albedo_color = Color(1.0, 0.95, 0.75, 0.0)
 			mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 			mi.material_override = mat
 			mi.position = p
 			root.add_child(mi)
 			var tw: Tween = create_tween()
-			tw.tween_interval(dist * 0.035)
-			tw.tween_property(mat, "albedo_color:a", 0.42, 0.18)
+			tw.tween_interval(dist * 0.05)
+			tw.tween_property(mat, "albedo_color:a", 0.55, 0.18)

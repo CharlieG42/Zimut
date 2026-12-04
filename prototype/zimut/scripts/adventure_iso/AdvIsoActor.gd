@@ -33,6 +33,8 @@ var _t: float = 0.0
 var _phase: float = 0.0
 var _moving: float = 0.0
 var _base_y: float = 0.0
+var _clips: Dictionary = {}          # rôle (attack, cast, hit, dead) -> nom du clip
+var _hold: bool = false              # clip ponctuel en cours (marche / repos suspendus)
 
 
 ## Héros ou PNJ : clé de Hero3D.MODELS (« Sylvain », « Druide »…) ou classe interne (« Artificier »…).
@@ -76,6 +78,8 @@ func _load_hero(key: String) -> bool:
 	_apply_material(load(pad) as Texture2D if ResourceLoader.exists(pad) else null, float(prof.get("gain", 1.0)))
 	_normalize()
 	var clips: Dictionary = prof.get("clips", {})
+	for role: String in clips.keys():
+		_clips[role] = String((clips[role] as Dictionary).get("clip", ""))
 	_idle = String((clips.get("idle", {}) as Dictionary).get("clip", "Idle"))
 	_walk = String((clips.get("walk", {}) as Dictionary).get("clip", "Walk"))
 	var aps: Array = _inst.find_children("*", "AnimationPlayer", true, false)
@@ -174,10 +178,42 @@ func _rel(n: Node3D) -> Transform3D:
 	return xf
 
 
+## Joue un clip ponctuel (attack, cast, hit, dead) ; renvoie sa durée (0 si absent). « dead » reste figé à la fin.
+## Monstres sans squelette : petit bond (attaque) ou recul (coup reçu) procédural.
+func play_role(role: String) -> float:
+	if _inst == null:
+		return 0.0
+	if is_static or _ap == null or not _clips.has(role) or not _ap.has_animation(String(_clips[role])):
+		var tw: Tween = create_tween()
+		match role:
+			"attack", "cast":
+				tw.tween_property(_inst, "position:z", 0.45, 0.12)
+				tw.tween_property(_inst, "position:z", 0.0, 0.18)
+			"hit":
+				tw.tween_property(_inst, "position:z", -0.25, 0.08)
+				tw.tween_property(_inst, "position:z", 0.0, 0.15)
+			"dead":
+				tw.tween_property(self, "scale", Vector3(1.0, 0.05, 1.0), 0.45)
+		return 0.3
+	var clip: String = String(_clips[role])
+	_hold = true
+	_ap.speed_scale = 1.0
+	_ap.play(clip, 0.08)
+	_playing = clip
+	var dur: float = _ap.get_animation(clip).length
+	if role != "dead":
+		get_tree().create_timer(dur).timeout.connect(func() -> void:
+			if _playing == clip:
+				_hold = false
+				_playing = ""
+				set_moving(_moving))
+	return dur
+
+
 ## 0 = repos, 1 = marche à pleine vitesse.
 func set_moving(amount: float) -> void:
 	_moving = amount
-	if _ap == null:
+	if _ap == null or _hold:
 		return
 	var want: String = _walk if amount > 0.08 or _idle == "" else _idle
 	if want != "" and _ap.has_animation(want):

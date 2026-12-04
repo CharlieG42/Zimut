@@ -1,0 +1,132 @@
+extends SceneTree
+## Combat « sur la carte » (mode Iso, façon Wakfu) : lancement depuis la carte sans écran d'équipe, plateau tiré
+## de la carte (obstacles, région connexe), placement des équipes, vue 3D branchée sur GameManager / UIManager /
+## TurnManager, combat complet en mode auto jusqu'à la victoire ou la défaite, résultat enregistré.
+##   godot --headless --path . -s tests/test_iso_combat.gd
+var fails := 0
+
+
+func ck(c: bool, m: String) -> void:
+	print(("  ok  " if c else "  ÉCHEC  ") + m)
+	if not c:
+		fails += 1
+
+
+func _init() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	create_timer(200.0).timeout.connect(func() -> void:
+		print("délai dépassé")
+		quit(2))
+	var AW: GDScript = load("res://scripts/adventure3d/Adv3DWorld.gd")
+	var AM: GDScript = load("res://scripts/AdventureMobs.gd")
+	var IC: GDScript = load("res://scripts/adventure_iso/IsoCombat.gd")
+	var AI: GDScript = load("res://scripts/adventure_iso/AdventureIso.gd")
+	var gm: Node = root.get_node("GameManager")
+	var pm: Node = root.get_node("ProgressionManager")
+
+	var d: Dictionary = pm.new_game(4, "IsoCombatTest")
+	pm.rebuild_team(d, ["Sylvain", "Chasseur", "Tank"])
+	d["campaign_mode"] = "adventure"
+	pm.adventure_state(d)
+	pm.write_save(4, d)
+	gm.active_save = pm.load_save(4)
+	gm.active_slot = 4
+
+	# Équipe préparée sans l'écran d'équipe.
+	var team: Array = AI.combat_team()
+	ck(team.size() == 3, "équipe de combat préparée depuis la partie (%d héros)" % team.size())
+	ck(team.size() > 0 and String(team[0].get("classe", "")) == "Sylvain" and int(team[0].get("max_pv", 0)) > 0, "fiche de héros complète (classe, PV)")
+
+	# Lancement depuis la carte : la scène iso prépare la rencontre puis passe à IsoCombat.
+	var sc: Node = (load("res://scenes/AdventureIso.tscn") as PackedScene).instantiate()
+	root.add_child(sc)
+	current_scene = sc
+	await process_frame
+	await process_frame
+	var mobs: Array = sc.manager.mobs()
+	ck(not mobs.is_empty(), "groupes de monstres sur la carte")
+	var g: Dictionary = mobs[0]
+	sc._go_combat(g)
+	ck(not IC.pending.is_empty() and String(IC.pending.get("zone_id", "")) == "foret_sylve", "rencontre transmise au combat (zone, positions)")
+	ck(gm.custom_team.size() == 3, "équipe transmise à GameManager")
+	var sv: Dictionary = pm.load_save(4)
+	ck(String((sv.get("adventure", {}) as Dictionary).get("pending_challenge", "")).begins_with("mob:"), "défi enregistré (mob:…)")
+	await process_frame
+	await process_frame
+	var cs: Node = current_scene
+	ck(cs != null and String(cs.scene_file_path) == "res://scenes/IsoCombat.tscn", "scène de combat sur la carte chargée")
+	ck(cs != null and String(cs.name) == "Main" and root.get_node_or_null("Main/GridManager") != null, "/root/Main/GridManager présent (règles, HUD et IA le retrouvent)")
+	if cs == null or String(cs.scene_file_path) != "res://scenes/IsoCombat.tscn":
+		_end(pm)
+		return
+	await create_timer(0.5).timeout
+
+	# Plateau tiré de la carte.
+	var n: int = int(gm.GRID_SIZE)
+	var free_cells: int = 0
+	for y: int in range(n):
+		for x: int in range(n):
+			if not gm.obstacles.has(Vector2i(x, y)):
+				free_cells += 1
+	ck(free_cells >= 40, "plateau : %d cases libres sur %d" % [free_cells, n * n])
+	ck(gm._all_free_connected(), "cases libres toutes reliées")
+	var gv: Node = cs.get_node("GridManager")
+	ck(gv.get_script() == load("res://scripts/adventure_iso/IsoGridView.gd"), "vue isométrique à la place de GridManager")
+	var c55: Vector2i = Vector2i(5, 5)
+	ck(gv.world_cell(gv.cell_world(c55)) == c55, "repère case ↔ monde cohérent")
+	var tile: Vector3 = gv.cell_world(Vector2i(0, 0))
+	var tiled: bool = absf(fmod(tile.x, 1.5) - 0.75) < 0.01 and absf(fmod(tile.z, 1.5) - 0.75) < 0.01
+	ck(tiled, "cases de combat alignées sur les tuiles du sol")
+	# Les obstacles du plateau correspondent à la carte.
+	var t: Dictionary = cs.terrain
+	var consistent: bool = true
+	for y2: int in range(n):
+		for x2: int in range(n):
+			var c := Vector2i(x2, y2)
+			if not gm.obstacles.has(c) and not AW.point_walkable(t, gv.cell_world(c)):
+				consistent = false
+	ck(consistent, "aucune case jouable sur un arbre, un rocher ou un vide de la carte")
+
+	# Équipes et unités 3D.
+	ck(gm.players.size() == 3 and gm.enemies.size() >= 1, "équipes en place (%d héros, %d ennemis)" % [gm.players.size(), gm.enemies.size()])
+	var pc := Vector2.ZERO
+	var ec := Vector2.ZERO
+	for p: Dictionary in gm.players:
+		pc += Vector2(gm.pos_of(p))
+	for e: Dictionary in gm.enemies:
+		ec += Vector2(gm.pos_of(e))
+	pc /= float(maxi(1, gm.players.size()))
+	ec /= float(maxi(1, gm.enemies.size()))
+	ck(pc.distance_to(ec) >= 2.5, "héros et monstres de part et d'autre du plateau (écart %.1f cases)" % pc.distance_to(ec))
+	var with_model: int = 0
+	for p2: Dictionary in gm.players:
+		var v: Node3D = gv._view(p2)
+		if v != null and v.get_node_or_null("Body") is AdvIsoActor:
+			with_model += 1
+	ck(with_model == 3, "héros affichés en modèles 3D (%d/3)" % with_model)
+	ck(root.get_node_or_null("Main/UIManager") != null and root.get_node_or_null("Main/TurnManager") != null, "HUD et IA du combat Tactique repris")
+
+	# Combat complet en mode auto.
+	gm.set_auto(true)
+	var t0: int = Time.get_ticks_msec()
+	while not gm.game_over and Time.get_ticks_msec() - t0 < 150000:
+		await create_timer(0.25).timeout
+	ck(gm.game_over, "combat terminé (%s, %d tours)" % ["victoire" if gm.victory else "défaite", int(gm.turn_count)])
+	var after: Dictionary = pm.load_save(4)
+	ck(not (after.get("last_result", {}) as Dictionary).is_empty(), "résultat enregistré dans la partie")
+	if gm.victory:
+		var left: Array = []
+		for gg: Dictionary in AM.groups(after.get("adventure", {}), "foret_sylve"):
+			left.append(int(gg.get("id", -1)))
+		ck(not left.has(int(g["id"])), "groupe vaincu retiré de la carte")
+	ck(String(root.get_node("GameSettings").call("adventure_scene")) == "res://scenes/AdventureIso.tscn", "retour prévu sur la carte iso")
+	_end(pm)
+
+
+func _end(pm: Node) -> void:
+	pm.delete_save(4)
+	print("RÉSULTAT : %s (%d échec(s))" % ["OK" if fails == 0 else "ÉCHEC", fails])
+	quit(1 if fails > 0 else 0)
