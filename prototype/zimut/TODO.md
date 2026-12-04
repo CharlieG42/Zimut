@@ -40,6 +40,9 @@ peaufinées avant d'en créer d'autres.
 - [x] Première version : monde isométrique peint, héros/PNJ/monstres en modèles 3D, déplacement au toucher, grille de combat allumée au sol.
 - [x] Combat **sur place** façon Wakfu : plateau découpé dans la carte, modèles 3D, mêmes règles / IA / HUD / récompenses.
 - [x] Sol peint (tuiles fondues sans liseré, sentiers doux, ombres de contact, nuages, vignette).
+- [x] Île peinte jouable (prototype Terres de Cendre) : sol reprojeté, calques pour passer derrière, marche fine, combat sur la peinture.
+- [ ] Île des Cendres : remplacer le découpage automatique par le sol seul + éléments séparés (à fournir).
+- [ ] Îles peintes des autres Nations (même outil : tools/painted_biome.py).
 - [ ] Phase de placement avant le combat (choisir sa case de départ, comme dans Wakfu).
 - [ ] Effets de sorts 3D par élément (aujourd'hui : projectile, anneaux, chiffres flottants).
 - [ ] HUD aux couleurs de la maquette (panneaux sombres bordés d'or, barre d'actions en bas, quête suivie).

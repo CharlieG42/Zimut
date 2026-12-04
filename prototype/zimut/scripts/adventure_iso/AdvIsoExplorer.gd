@@ -22,6 +22,7 @@ const ARRIVE_DIST := 0.35
 const MODEL_YAW := 0.0
 
 var zoom: float = ZOOM_DEFAULT
+var pitch_rad: float = ISO_PITCH     # inclinaison de la caméra (île peinte : celle de l'illustration)
 var actor: AdvIsoActor = null
 var zone_id: String = ""
 var _path: Array[Vector3] = []
@@ -31,6 +32,9 @@ var _pivot: Node3D = null
 
 func _ready() -> void:
 	yaw = AdvIsoWorld.CAM_YAW
+	if zone_id != "":
+		pitch_rad = AdvIsoWorld.pitch_for(zone_id)
+		zoom = AdvIsoWorld.zoom_for(zone_id, ZOOM_DEFAULT)
 	_pivot = Node3D.new()
 	_pivot.name = "Pivot"
 	add_child(_pivot)
@@ -59,7 +63,7 @@ func rotate_camera(_delta_yaw: float, _delta_pitch: float = 0.0) -> void:
 
 
 func zoom_camera(factor: float) -> void:
-	zoom = clampf(zoom * factor, ZOOM_MIN, ZOOM_MAX)
+	zoom = clampf(zoom * factor, ZOOM_MIN, maxf(ZOOM_MAX, AdvIsoWorld.zoom_for(zone_id, ZOOM_DEFAULT) * 1.3))
 
 
 ## Se rendre au point p (monde) en suivant un chemin de cases ; renvoie false si inaccessible.
@@ -128,7 +132,7 @@ func _place_camera(delta: float) -> void:
 		return
 	_focus = _focus.lerp(position, clampf(delta * 6.0, 0.0, 1.0))
 	camera.size = lerpf(camera.size, zoom, clampf(delta * 8.0, 0.0, 1.0))
-	var offset: Vector3 = Basis(Vector3.UP, AdvIsoWorld.CAM_YAW) * Basis(Vector3.RIGHT, ISO_PITCH) * Vector3(0.0, 0.0, CAM_BACK)
+	var offset: Vector3 = Basis(Vector3.UP, AdvIsoWorld.CAM_YAW) * Basis(Vector3.RIGHT, pitch_rad) * Vector3(0.0, 0.0, CAM_BACK)
 	var look: Vector3 = _focus + Vector3(0.0, 0.8, 0.0)
 	camera.global_position = look + offset
 	camera.look_at(look, Vector3.UP)

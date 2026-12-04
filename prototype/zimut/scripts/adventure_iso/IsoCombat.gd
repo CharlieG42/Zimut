@@ -42,13 +42,13 @@ func _ready() -> void:
 		return
 	zone_id = String(_info["zone_id"])
 	terrain = AdventureTerrain.zone_terrain(zone_id)
-	AdvIsoWorld.make_environment(self)
+	AdvIsoWorld.make_environment(self, AdvIsoWorld.background_for(zone_id))
 	world_root = AdvIsoWorld.build(zone_id)
 	add_child(world_root)
 
 	grid_view = IsoGridView.new()
 	grid_view.name = "GridManager"
-	var center: Vector3 = _info["center"]
+	var center: Vector3 = _info["center"]      # déjà choisi par AdventureIso (best_center)
 	var half: float = IsoGridView.STEP
 	var c0 := Vector2i(roundi(center.x / half), roundi(center.z / half))
 	grid_view.origin = Vector3(float(c0.x - 5) * half, 0.0, float(c0.y - 5) * half)
@@ -57,12 +57,12 @@ func _ready() -> void:
 
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 17.0
+	camera.size = maxf(17.0, AdvIsoWorld.zoom_for(zone_id, 17.0))
 	camera.near = 1.0
 	camera.far = 200.0
 	add_child(camera)
 	var look: Vector3 = grid_view.center_world() + Vector3(0.0, 0.6, 0.0)
-	var offset: Vector3 = Basis(Vector3.UP, AdvIsoWorld.CAM_YAW) * Basis(Vector3.RIGHT, AdvIsoExplorer.ISO_PITCH) * Vector3(0.0, 0.0, AdvIsoExplorer.CAM_BACK)
+	var offset: Vector3 = Basis(Vector3.UP, AdvIsoWorld.CAM_YAW) * Basis(Vector3.RIGHT, AdvIsoWorld.pitch_for(zone_id)) * Vector3(0.0, 0.0, AdvIsoExplorer.CAM_BACK)
 	camera.global_position = look + offset
 	camera.look_at(look, Vector3.UP)
 	camera.current = true
@@ -83,6 +83,29 @@ func _ready() -> void:
 	turns.init(gm)
 	_start_on_map()
 	_connect_signals()
+
+
+## Centre du plateau : autour du point de rencontre, l'endroit qui laisse le plus de cases jouables
+## (une île peinte est encombrée de bâtiments ; à égalité, le plus proche de la rencontre).
+static func best_center(t: Dictionary, around: Vector3) -> Vector3:
+	var half: float = IsoGridView.STEP
+	var best: Vector3 = around
+	var best_score: float = -1.0
+	for dz: int in range(-4, 5):
+		for dx: int in range(-4, 5):
+			var c: Vector3 = around + Vector3(float(dx) * half, 0.0, float(dz) * half)
+			var c0 := Vector2i(roundi(c.x / half), roundi(c.z / half))
+			var free: int = 0
+			for gz: int in range(10):
+				for gx: int in range(10):
+					var p := Vector3((float(c0.x - 5 + gx) + 0.5) * half, 0.0, (float(c0.y - 5 + gz) + 0.5) * half)
+					if Adv3DWorld.point_walkable(t, p):
+						free += 1
+			var score: float = float(free) - Vector2(dx, dz).length() * 1.5
+			if score > best_score:
+				best_score = score
+				best = c
+	return best
 
 
 ## Équivalent de GameManager.reset_game(), avec le plateau tiré de la carte au lieu d'une forme aléatoire.

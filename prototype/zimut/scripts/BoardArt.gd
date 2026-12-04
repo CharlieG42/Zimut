@@ -29,10 +29,57 @@ static func _gm() -> Node:
 static func def(zone_id: String) -> Dictionary:
 	if not enabled:
 		return {}
-	# Actif seulement tant que la partie est dans la carte 2D (y compris pendant un combat lancé d'ici).
-	if String(_gm().active_save.get("adventure_view", "")) != "map":
-		return {}
-	return raw(zone_id)
+	# Actif seulement tant que la partie est dans la carte 2D (y compris pendant un combat lancé d'ici)…
+	var view: String = _view()
+	if view == "map":
+		return raw(zone_id)
+	# … ou dans la vue Iso pour les Nations qui ont une île peinte (combat sur la carte compris).
+	if view == "iso" and PAINTED_BOARDS.has(zone_id) and FileAccess.file_exists(DIR + String(PAINTED_BOARDS[zone_id]) + ".json"):
+		return raw(zone_id)
+	return {}
+
+
+static func _view() -> String:
+	return String(_gm().active_save.get("adventure_view", ""))
+
+
+## Vue Iso : Nations dont la zone est une île peinte à la main (tools/painted_biome.py) : zone -> planche.
+## Sol = l'illustration reprojetée, éléments hauts = calques debout, marche = masque fin (voir AVENTURE_ISO.md).
+const PAINTED_BOARDS := {"brasier_cendres": "brasier_cendres_peint"}
+
+
+## Planche peinte de la vue Iso ?
+static func is_painted(zone_id: String) -> bool:
+	return not def(zone_id).is_empty() and bool(raw(zone_id).get("painted", false))
+
+
+static var _walk_images: Dictionary = {}
+
+
+## Praticabilité fine d'une planche peinte : Callable(p: Vector3) -> bool (masque marche.png, repère du monde).
+static func fine_walk(zone_id: String) -> Callable:
+	var paint: Dictionary = raw(zone_id).get("paint", {})
+	var path: String = String(paint.get("walk", ""))
+	if path == "":
+		return Callable()
+	if not _walk_images.has(path):
+		var img: Image = null
+		var tex: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
+		if tex != null:
+			img = tex.get_image()
+			if img != null and img.is_compressed():
+				img.decompress()
+		_walk_images[path] = img
+	var im: Image = _walk_images[path]
+	if im == null:
+		return Callable()
+	var res: float = float(paint.get("walk_res", 4))
+	return func(p: Vector3) -> bool:
+		var x: int = int(p.x * res)
+		var y: int = int(p.z * res)
+		if x < 0 or y < 0 or x >= im.get_width() or y >= im.get_height():
+			return false
+		return im.get_pixel(x, y).r > 0.5
 
 
 ## Planche à utiliser pour une zone : « foret_sylve » (ancienne planche, conservée en BACKUP) ou
@@ -58,6 +105,9 @@ static var _stem_cache: Dictionary = {}
 
 static func file_stem(zone_id: String) -> String:
 	var variant: String = _variant()
+	var iso_painted: bool = _view() == "iso" and PAINTED_BOARDS.has(zone_id)
+	if iso_painted:
+		return String(PAINTED_BOARDS[zone_id])
 	var ck: String = variant + "|" + zone_id
 	if _stem_cache.has(ck):
 		return _stem_cache[ck]

@@ -239,6 +239,9 @@ static func point_walkable(t: Dictionary, p: Vector3) -> bool:
 		return false
 	if (t["voids"] as Dictionary).has(c):
 		return false
+	var fine: Variant = t.get("fine_walk")      # île peinte : masque praticable fin (bâtiments, eau, falaises)
+	if fine is Callable and (fine as Callable).is_valid() and not (fine as Callable).call(p):
+		return false
 	for so: Vector3 in (t.get("solids", []) as Array):     # bâtiments des lieux (x, z, rayon)
 		if Vector2(p.x - so.x, p.z - so.y).length() < so.z:
 			return false

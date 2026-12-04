@@ -92,16 +92,149 @@ static var _decor_shader: Shader = null
 
 
 ## Racine 3D de la zone : sol peint + décor. Le terrain est celui d'AdventureTerrain.
+## Les Nations qui ont une île peinte à la main (BoardArt.PAINTED_BOARDS) l'affichent à la place.
 static func build(zone_id: String) -> Node3D:
 	Adv3DWorld.set_relief(zone_id, false)
-	var t: Dictionary = AdventureTerrain.zone_terrain(zone_id)
 	decor_materials.clear()
+	if BoardArt.is_painted(zone_id):
+		return build_painted(zone_id)
+	var t: Dictionary = AdventureTerrain.zone_terrain(zone_id)
 	var root := Node3D.new()
 	root.name = "IsoWorld"
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi(zone_id.hash()) + 77031
 	root.add_child(_build_ground(t, rng))
 	root.add_child(_build_decor(t, rng))
+	return root
+
+
+## Inclinaison de la caméra (radians, négatif = vers le bas) : 30° (tuiles 2:1), ou celle de l'île peinte.
+static func pitch_for(zone_id: String) -> float:
+	if BoardArt.is_painted(zone_id):
+		return -deg_to_rad(float((BoardArt.raw(zone_id).get("paint", {}) as Dictionary).get("pitch_deg", 30.0)))
+	return -PI / 6.0
+
+
+## Hauteur visible par défaut (m) : une île peinte s'affiche à peu près au pixel près.
+static func zoom_for(zone_id: String, fallback: float) -> float:
+	if BoardArt.is_painted(zone_id):
+		return float((BoardArt.raw(zone_id).get("paint", {}) as Dictionary).get("zoom", fallback))
+	return fallback
+
+
+## Couleur du fond (le vide autour de l'île peinte) ; null hors île peinte.
+static func background_for(zone_id: String) -> Variant:
+	if BoardArt.is_painted(zone_id):
+		var b: Array = (BoardArt.raw(zone_id).get("paint", {}) as Dictionary).get("background", [0.1, 0.1, 0.12])
+		return Color(float(b[0]), float(b[1]), float(b[2]))
+	return null
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Île peinte : l'illustration reprojetée sur le sol + calques debout pour les éléments hauts
+# ═══════════════════════════════════════════════════════════════════════
+
+## Le sol affiche l'illustration telle quelle vue par la caméra : chaque point (x, z) du sol lit le pixel
+## px = ox + k(x − z)/√2, py = oy + k·sin(p)(x + z)/√2 (repère de tools/painted_biome.py). Falaises et fond
+## sont « peints sur le sol » devant l'île : vus de la caméra, ils sont exactement à leur place.
+const PAINT_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform sampler2D paint : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec2 crop;
+uniform vec2 size;
+uniform float k;
+uniform float sp;
+uniform vec2 o;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float r = 0.70710678;
+	vec2 px = vec2(o.x + k * (wpos.x - wpos.z) * r, o.y + k * sp * (wpos.x + wpos.z) * r) - crop;
+	vec2 uv = px / size;
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { discard; }
+	vec4 c = texture(paint, uv);
+	ALBEDO = c.rgb;
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	ALPHA_ANTIALIASING_EDGE = 0.3;
+}
+"""
+
+
+static func build_painted(zone_id: String) -> Node3D:
+	var d: Dictionary = BoardArt.raw(zone_id)
+	var paint: Dictionary = d.get("paint", {})
+	var root := Node3D.new()
+	root.name = "IsoWorld"
+	var k: float = float(paint.get("px_per_m", 50.0))
+	var pitch: float = deg_to_rad(float(paint.get("pitch_deg", 30.0)))
+	var sp: float = sin(pitch)
+	var crop: Array = paint.get("crop", [0, 0])
+	var sz: Array = paint.get("size", [1, 1])
+	var ox: float = float(paint.get("ox", 0.0))
+	var oy: float = float(paint.get("oy", 0.0))
+	# Étendue du sol : les 4 coins de l'illustration recadrée, ramenés dans le monde.
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	for cx: float in [float(crop[0]), float(crop[0]) + float(sz[0])]:
+		for cy: float in [float(crop[1]), float(crop[1]) + float(sz[1])]:
+			var a: float = (cx - ox) * sqrt(2.0) / k
+			var b: float = (cy - oy) * sqrt(2.0) / (k * sp)
+			var w := Vector2((a + b) * 0.5, (b - a) * 0.5)
+			lo = lo.min(w)
+			hi = hi.max(w)
+	var sh := Shader.new()
+	sh.code = PAINT_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	var tex: Texture2D = load(String(paint.get("ground", ""))) as Texture2D
+	mat.set_shader_parameter("paint", tex)
+	mat.set_shader_parameter("crop", Vector2(float(crop[0]), float(crop[1])))
+	mat.set_shader_parameter("size", Vector2(float(sz[0]), float(sz[1])))
+	mat.set_shader_parameter("k", k)
+	mat.set_shader_parameter("sp", sp)
+	mat.set_shader_parameter("o", Vector2(ox, oy))
+	var pm := PlaneMesh.new()
+	pm.size = hi - lo
+	var g := MeshInstance3D.new()
+	g.name = "Ground"
+	g.mesh = pm
+	g.material_override = mat
+	g.position = Vector3((lo.x + hi.x) * 0.5, 0.0, (lo.y + hi.y) * 0.5)
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(g)
+	# Calques debout : vus de la caméra, ils recouvrent exactement l'élément peint ; la profondeur fait le reste.
+	var decor := Node3D.new()
+	decor.name = "Decor"
+	root.add_child(decor)
+	if _decor_shader == null:
+		_decor_shader = Shader.new()
+		_decor_shader.code = DECOR_SHADER
+	var right: Vector3 = Basis(Vector3.UP, CAM_YAW) * Vector3.RIGHT
+	for o: Dictionary in (d.get("occluders", []) as Array):
+		var otex: Texture2D = load(String(o["tex"])) as Texture2D if ResourceLoader.exists(String(o["tex"])) else null
+		if otex == null:
+			continue
+		var quad := QuadMesh.new()
+		quad.size = Vector2(1.0, 1.0)
+		quad.center_offset = Vector3(0.0, 0.5, 0.0)
+		var om := ShaderMaterial.new()
+		om.shader = _decor_shader
+		om.set_shader_parameter("tex", otex)
+		om.set_shader_parameter("fade_radius", 1.6)
+		decor_materials.append(om)
+		quad.material = om
+		var mi := MeshInstance3D.new()
+		mi.name = "Occ_" + String(o.get("name", ""))
+		mi.mesh = quad
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var base: Array = o["base"]
+		mi.transform = Transform3D(Basis(Vector3.UP, CAM_YAW) * Basis.from_scale(Vector3(float(o["w"]), float(o["h"]), 1.0)),
+			Vector3(float(base[0]), 0.0, float(base[1])) + right * float(o.get("off", 0.0)))
+		decor.add_child(mi)
 	return root
 
 
@@ -328,11 +461,11 @@ static func enable_msaa(node: Node) -> void:
 
 ## Lumière et étalonnage communs à la carte et au combat sur place, plus une vignette douce.
 ## Sol et décor sont peints (sans éclairage) ; la lumière ne sert qu'aux marqueurs 3D.
-static func make_environment(parent: Node) -> void:
+static func make_environment(parent: Node, background: Variant = null) -> void:
 	enable_msaa(parent)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.13, 0.20, 0.10)
+	env.background_color = background if background is Color else Color(0.13, 0.20, 0.10)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.86, 0.88, 0.84)
 	env.ambient_light_energy = 0.75
