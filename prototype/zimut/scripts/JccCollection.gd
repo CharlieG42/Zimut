@@ -48,6 +48,12 @@ static func ensure(save: Dictionary) -> Dictionary:
 		j["active_deck"] = String((j["decks"] as Dictionary).keys()[0])
 	if not j.has("unlocked") or typeof(j["unlocked"]) != TYPE_ARRAY:
 		j["unlocked"] = [0]
+	# essences de nation (fusion) : petit stock offert aux collections nouvelles ou antérieures
+	if not j.has("essences") or typeof(j["essences"]) != TYPE_DICTIONARY:
+		var stock: Dictionary = {}
+		for n: String in JccCards.SYNERGIES:
+			stock[n] = START_ESSENCE
+		j["essences"] = stock
 	j["wins"] = int(j.get("wins", 0))
 	j["losses"] = int(j.get("losses", 0))
 	# V451 : le JSON relit tous les nombres en float, et Array.has(1) est FAUX sur [1.0] : les adversaires
@@ -99,52 +105,177 @@ static func max_copies(id: String) -> int:
 	return 1 if String(JccCards.get_card(id).get("rarity", "C")) in ["L", "E"] else MAX_COPIES
 
 
+## --- Essences de nation : gagnées en duel, dépensées à la fusion ---
+
+const START_ESSENCE: int = 2
+const WIN_ESSENCE_OWN: int = 3   # tirées parmi les nations de VOTRE deck : on peut cibler ce qu'on récolte
+const WIN_ESSENCE_FOE: int = 1   # tirée parmi les nations du deck adverse (+1 sur un boss)
+
+
+static func essence(save: Dictionary, nation: String) -> int:
+	return int((ensure(save)["essences"] as Dictionary).get(nation, 0))
+
+
+static func essence_total(save: Dictionary) -> int:
+	var n: int = 0
+	for v: Variant in (ensure(save)["essences"] as Dictionary).values():
+		n += int(v)
+	return n
+
+
+static func _deck_nations(deck: Array) -> Array:
+	var out: Array = []
+	for k: Variant in deck:
+		var n: String = String(JccCards.get_card(String(k)).get("nation", ""))
+		if JccCards.SYNERGIES.has(n):
+			out.append(n)
+	return out
+
+
+## Essences d'une victoire ; retourne {nation: quantité} (déjà créditées).
+static func essence_reward(save: Dictionary, my_deck: Array, foe_deck: Array, boss: bool, rng: RandomNumberGenerator = null) -> Dictionary:
+	if rng == null:
+		rng = RandomNumberGenerator.new()
+		rng.randomize()
+	var mine: Array = _deck_nations(my_deck)
+	var theirs: Array = _deck_nations(foe_deck)
+	var all: Array = JccCards.SYNERGIES.keys()
+	var out: Dictionary = {}
+	var stock: Dictionary = ensure(save)["essences"]
+	for i: int in WIN_ESSENCE_OWN + WIN_ESSENCE_FOE + (1 if boss else 0):
+		var pool: Array = mine if i < WIN_ESSENCE_OWN else theirs
+		if pool.is_empty():
+			pool = theirs if not theirs.is_empty() else all
+		var n: String = String(pool[rng.randi_range(0, pool.size() - 1)])
+		out[n] = int(out.get(n, 0)) + 1
+		stock[n] = int(stock.get(n, 0)) + 1
+	return out
+
+
 ## --- Atelier de fusion : 2 exemplaires de niveau n -> 1 exemplaire de niveau n+1 (max niveau 5) ---
 
 const FUSE_COST: int = 2
 
 
+static func fuse_gold(key: String) -> int:
+	return 40 * JccCards.level_of(key)
+
+
+static func fuse_essence(key: String) -> int:
+	return JccCards.level_of(key)
+
+
+## Nation dont la carte consomme les essences ; "" = n'importe lesquelles (sorts et cartes sans nation).
+static func essence_nation(key: String) -> String:
+	var n: String = String(JccCards.get_card(JccCards.base_of(key)).get("nation", ""))
+	return n if JccCards.SYNERGIES.has(n) else ""
+
+
+## Second exemplaire consommé : la même clé si possible, sinon une autre carte identique non fortifiée
+## de même niveau (le chemin d'évolution conservé est celui de la carte sélectionnée).
+static func _partner(save: Dictionary, key: String) -> String:
+	if owned(save, key) >= FUSE_COST:
+		return key
+	for k: Variant in (ensure(save)["collection"] as Dictionary):
+		var ks: String = String(k)
+		if ks != key and owned(save, ks) > 0 and JccCards.forts_of(ks) == "" \
+				and JccCards.base_of(ks) == JccCards.base_of(key) and JccCards.level_of(ks) == JccCards.level_of(key):
+			return ks
+	return ""
+
+
+## "" si la fusion est possible, sinon la raison.
+static func fuse_error(save: Dictionary, key: String) -> String:
+	if JccCards.get_card(key).is_empty():
+		return "Carte inconnue."
+	if JccCards.forts_of(key) != "":
+		return "Une carte fortifiée ne peut plus être fusionnée."
+	if JccCards.level_of(key) >= JccCards.MAX_LEVEL:
+		return "Niveau maximum atteint."
+	if owned(save, key) < 1 or _partner(save, key) == "":
+		return "Il faut 2 exemplaires du même niveau."
+	if int(save.get("gold", 0)) < fuse_gold(key):
+		return "Or insuffisant (%d)." % fuse_gold(key)
+	var n: String = essence_nation(key)
+	var have: int = essence_total(save) if n == "" else essence(save, n)
+	if have < fuse_essence(key):
+		return "Essences insuffisantes (%d) : gagnez des duels." % fuse_essence(key)
+	return ""
+
+
 static func can_fuse(save: Dictionary, key: String) -> bool:
-	return not JccCards.get_card(key).is_empty() and JccCards.forts_of(key) == "" and JccCards.level_of(key) < JccCards.MAX_LEVEL and owned(save, key) >= FUSE_COST
+	return fuse_error(save, key) == ""
 
 
-## Fusionne 2 exemplaires de `key`. Retourne la clé obtenue, ou "" si impossible.
-## Les decks qui utilisaient plus d'exemplaires que possédés sont réparés (la carte fusionnée remplace l'une des cartes retirées).
-static func fuse(save: Dictionary, key: String) -> String:
+static func _spend_essence(save: Dictionary, nation: String, amount: int) -> void:
+	var stock: Dictionary = ensure(save)["essences"]
+	for i: int in amount:
+		var n: String = nation
+		if n == "":   # sans nation : on prend dans la plus grosse réserve
+			for k: Variant in stock:
+				if n == "" or int(stock[k]) > int(stock[n]):
+					n = String(k)
+		stock[n] = int(stock.get(n, 0)) - 1
+
+
+## Fusionne 2 exemplaires. `path` (« a » ou « b ») : évolution choisie quand le niveau obtenu est 3 ou 5.
+## Retourne la clé obtenue, ou "" si impossible.
+static func fuse(save: Dictionary, key: String, path: String = "a") -> String:
 	if not can_fuse(save, key):
 		return ""
 	var j: Dictionary = ensure(save)
 	var col: Dictionary = j["collection"]
-	var out_key: String = JccCards.key_of(JccCards.base_of(key), JccCards.level_of(key) + 1)
-	col[key] = int(col[key]) - FUSE_COST
-	if int(col[key]) <= 0:
-		col.erase(key)
+	var partner: String = _partner(save, key)
+	var lvl: int = JccCards.level_of(key) + 1
+	var paths: String = JccCards.paths_of(key)
+	if lvl in JccCards.EVO_LEVELS:
+		paths += "b" if path == "b" else "a"
+	var out_key: String = JccCards.key_of(JccCards.base_of(key), lvl, "", paths)
+	save["gold"] = int(save.get("gold", 0)) - fuse_gold(key)
+	_spend_essence(save, essence_nation(key), fuse_essence(key))
+	for used: String in [key, partner]:
+		col[used] = int(col[used]) - 1
+		if int(col[used]) <= 0:
+			col.erase(used)
 	col[out_key] = int(col.get(out_key, 0)) + 1
 	j["fusions"] = int(j.get("fusions", 0)) + 1
-	var swapped: bool = false
-	for nm: Variant in (j["decks"] as Dictionary).keys():
-		var d: Array = (j["decks"] as Dictionary)[nm]
-		var seen: int = 0
-		var i: int = 0
-		while i < d.size():
-			if String(d[i]) == key:
-				seen += 1
-				if seen > int(col.get(key, 0)):
-					if not swapped and _count(d, out_key) < mini(max_copies(out_key), int(col.get(out_key, 0))):
-						d[i] = out_key
-						swapped = true
-					else:
-						d.remove_at(i)
-						continue
-			i += 1
-	j["deck"] = deck_of(save, active_deck_name(save)).duplicate()
+	_repair_decks(save, [key] if partner == key else [key, partner], out_key)
 	return out_key
 
 
-## --- Fortification : une créature gagne une caractéristique (PA/PM/PO ou mot-clé), 2 fois maximum ---
+## Les decks qui utilisent plus d'exemplaires que possédés sont réparés : la nouvelle carte
+## remplace l'une des cartes retirées (une seule fois par deck), les autres sont enlevées.
+static func _repair_decks(save: Dictionary, used: Array, out_key: String) -> void:
+	var j: Dictionary = ensure(save)
+	var col: Dictionary = j["collection"]
+	for nm: Variant in (j["decks"] as Dictionary).keys():
+		var d: Array = (j["decks"] as Dictionary)[nm]
+		var swapped: bool = false
+		for key: String in used:
+			var seen: int = 0
+			var i: int = 0
+			while i < d.size():
+				if String(d[i]) == key:
+					seen += 1
+					if seen > int(col.get(key, 0)):
+						if not swapped and _count(d, out_key) < mini(max_copies(out_key), int(col.get(out_key, 0))):
+							d[i] = out_key
+							swapped = true
+						else:
+							d.remove_at(i)
+							continue
+				i += 1
+	j["deck"] = deck_of(save, active_deck_name(save)).duplicate()
+
+
+## --- Fortification : un gain contre une contrepartie, 2 fois puis l'apogée de la nation ---
+
+const FORT_GOLD: Array = [150, 300, 800]
+
 
 static func fort_cost(key: String) -> int:
-	return 150 * (JccCards.forts_of(key).length() + 1) + 50 * (JccCards.level_of(key) - 1)
+	var slot: int = mini(JccCards.forts_of(key).length(), FORT_GOLD.size() - 1)
+	return int(FORT_GOLD[slot]) + 50 * (JccCards.level_of(key) - 1)
 
 
 ## Code de fortification possible ? "" si oui, sinon la raison.
@@ -152,15 +283,20 @@ static func fort_error(save: Dictionary, key: String, code: String) -> String:
 	var c: Dictionary = JccCards.get_card(key)
 	if c.is_empty() or String(c["type"]) != "Creature":
 		return "Seules les créatures peuvent être fortifiées."
-	if not JccCards.FORTS.has(code):
-		return "Fortification inconnue."
+	if not JccCards.fort_options(key).has(code):
+		return "Fortification non proposée à cette nation."
 	var cur: String = JccCards.forts_of(key)
 	if cur.length() >= JccCards.MAX_FORTS:
 		return "Cette carte est déjà fortifiée au maximum."
-	if cur.contains(code):
-		return "Déjà appliquée."
 	var f: Dictionary = JccCards.FORTS[code]
-	if f.has("kw") and ((JccCards.get_card(JccCards.base_of(key))["keywords"] as Array).has(String(f["kw"]))):
+	var apex: bool = bool(f.get("apex", false))
+	if apex and cur.length() < JccCards.MAX_FORTS - 1:
+		return "Il faut d'abord 2 fortifications."
+	if not apex and cur.length() >= JccCards.MAX_FORTS - 1:
+		return "La 3e fortification est l'apogée de la nation."
+	if cur.contains(code) or (not apex and cur.contains(code.to_upper())):
+		return "Déjà appliquée."
+	if not apex and f.has("kw") and (c["keywords"] as Array).has(String(f["kw"])):
 		return "La carte a déjà ce mot-clé."
 	if owned(save, key) < 1:
 		return "Carte non possédée."
@@ -178,29 +314,13 @@ static func fortify(save: Dictionary, key: String, code: String) -> String:
 	var col: Dictionary = j["collection"]
 	var letters: Array = (JccCards.forts_of(key) + code).split("")
 	letters.sort()
-	var out_key: String = JccCards.key_of(JccCards.base_of(key), JccCards.level_of(key), "".join(PackedStringArray(letters)))
+	var out_key: String = JccCards.key_of(JccCards.base_of(key), JccCards.level_of(key), "".join(PackedStringArray(letters)), JccCards.paths_of(key))
 	save["gold"] = int(save.get("gold", 0)) - fort_cost(key)
 	col[key] = int(col[key]) - 1
 	if int(col[key]) <= 0:
 		col.erase(key)
 	col[out_key] = int(col.get(out_key, 0)) + 1
-	var swapped: bool = false
-	for nm: Variant in (j["decks"] as Dictionary).keys():
-		var d: Array = (j["decks"] as Dictionary)[nm]
-		var seen: int = 0
-		var i: int = 0
-		while i < d.size():
-			if String(d[i]) == key:
-				seen += 1
-				if seen > int(col.get(key, 0)):
-					if not swapped:
-						d[i] = out_key
-						swapped = true
-					else:
-						d.remove_at(i)
-						continue
-			i += 1
-	j["deck"] = deck_of(save, active_deck_name(save)).duplicate()
+	_repair_decks(save, [key], out_key)
 	return out_key
 
 

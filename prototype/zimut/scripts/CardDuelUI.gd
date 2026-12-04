@@ -1924,6 +1924,8 @@ func _finish_if_over() -> void:
 		else:
 			loot = String(cbw["card"])
 			extra["chapter_gold"] = int(cbw["gold"])
+		var my_deck: Array = JccCollection.deck_of(_save, JccCollection.active_deck_name(_save))
+		extra["essences"] = JccCollection.essence_reward(_save, my_deck, JccCollection.parse_deck(String(_opp["deck"])), String(_opp.get("boss", "")) != "", rng)
 		var nu: int = JccCollection.unlock_next(_save, _opp_idx)
 		if nu >= 0:
 			extra["unlock"] = String(JccCollection.opponent(nu)["name"])
@@ -1980,6 +1982,12 @@ func _show_result(win: bool, draw_game: bool, loot: String, extra: Dictionary = 
 	col.add_child(info)
 	if int(extra.get("chapter_gold", 0)) > 0:
 		_result_line(info, "📜 Boss de chapitre vaincu ! Carte légendaire + %d or" % int(extra["chapter_gold"]), 26, UiKit.C_GOLD)
+	var ess: Dictionary = extra.get("essences", {})
+	if not ess.is_empty():
+		var got: Array = []
+		for n: Variant in ess:
+			got.append("%s +%d" % [String(n), int(ess[n])])
+		_result_line(info, ("⚗ Essences: " if JccCards.lang() == "en" else "⚗ Essences : ") + " · ".join(PackedStringArray(got)), 24, UiKit.C_GOOD)
 	if String(extra.get("unlock", "")) != "":
 		_result_line(info, "🔓 Adversaire débloqué : %s" % String(extra["unlock"]), 26, UiKit.C_GOOD)
 	for sr: Variant in extra.get("season", []):
@@ -2201,7 +2209,7 @@ func _show_rules() -> void:
 	ov.add_child(close)
 
 
-const RULES_TEXT := "BUT DU JEU\nRéduire à 0 les PV du héros adverse (20 PV chacun). Le plateau compte 4 colonnes × 6 lignes : vous posez vos créatures dans votre zone (bas), l'adversaire dans la sienne (haut).\n\nVOTRE TOUR\n• Vous gagnez 1 mana de plus (maximum 10) et piochez une carte.\n• Jouez des cartes depuis la main : glissez-les ou touchez la carte puis la case. Une carte coûte son mana.\n• Touchez une de vos créatures pour la déplacer (PM), l'attaquer (PA) ou lancer son sort.\n• « Fin du tour » passe la main à l'adversaire.\n\nCARACTÉRISTIQUES D'UNE CRÉATURE\n• PA (points d'action) : une attaque ou un sort coûte 1 PA ; les PA sont rendus à chaque tour.\n• PM (points de mouvement) : nombre de cases dont elle peut se déplacer par tour.\n• PO (portée) : distance maximale, en cases, d'une attaque ou d'un sort.\n• Une créature qui vient d'être posée est assoupie : elle ne peut pas agir ce tour-là (sprite assombri).\n\nACTIONS QUI COÛTENT DU MANA (boutons violets)\n• Sort de créature (✦) : chaque créature à sort affiche son effet dans le bouton. Il coûte le mana indiqué ET 1 PA, utilisable une fois par tour. Si l'effet vise une cible, touchez ensuite la cible (créature ou héros).\n• Pouvoir de héros (⚡) : propre à votre héros actif, il est gratuit mais utilisable une seule fois par duel, quand vous voulez pendant votre tour.\n• Les cartes Sort de la main coûtent leur mana puis sont défaussées après leur effet.\n\nTERRAINS\nBoue : déplacement ×2. Hauteur (case surélevée) : +1 PO. Buisson : abri contre les tirs à distance. Rocher : obstacle infranchissable (on ne peut ni y passer ni y poser de créature ; les tirs passent au-dessus).\n\nMOTS-CLÉS\nV Vol (survole les créatures) · F Perforation (l'excès de dégâts touche le héros) · T Provocation (à attaquer en premier) · R Régénération (soigne chaque tour) · I Initiative (frappe en premier).\n\nAPRÈS LE DUEL\nUne victoire peut donner une carte de butin et de l'or. Vous pouvez fusionner des cartes identiques (Fusion), renforcer vos créatures avec de l'or (fortification) et choisir votre héros parmi vos cartes.\n\nDÉBLOCAGE\nLe mode Cartes s'ouvre quand tous les héros de l'aventure sont débloqués."
+const RULES_TEXT := "BUT DU JEU\nRéduire à 0 les PV du héros adverse (20 PV chacun). Le plateau compte 4 colonnes × 6 lignes : vous posez vos créatures dans votre zone (bas), l'adversaire dans la sienne (haut).\n\nVOTRE TOUR\n• Vous gagnez 1 mana de plus (maximum 10) et piochez une carte.\n• Jouez des cartes depuis la main : glissez-les ou touchez la carte puis la case. Une carte coûte son mana.\n• Touchez une de vos créatures pour la déplacer (PM), l'attaquer (PA) ou lancer son sort.\n• « Fin du tour » passe la main à l'adversaire.\n\nCARACTÉRISTIQUES D'UNE CRÉATURE\n• PA (points d'action) : une attaque ou un sort coûte 1 PA ; les PA sont rendus à chaque tour.\n• PM (points de mouvement) : nombre de cases dont elle peut se déplacer par tour.\n• PO (portée) : distance maximale, en cases, d'une attaque ou d'un sort.\n• Une créature qui vient d'être posée est assoupie : elle ne peut pas agir ce tour-là (sprite assombri).\n\nACTIONS QUI COÛTENT DU MANA (boutons violets)\n• Sort de créature (✦) : chaque créature à sort affiche son effet dans le bouton. Il coûte le mana indiqué ET 1 PA, utilisable une fois par tour. Si l'effet vise une cible, touchez ensuite la cible (créature ou héros).\n• Pouvoir de héros (⚡) : propre à votre héros actif, il est gratuit mais utilisable une seule fois par duel, quand vous voulez pendant votre tour.\n• Les cartes Sort de la main coûtent leur mana puis sont défaussées après leur effet.\n\nTERRAINS\nBoue : déplacement ×2. Hauteur (case surélevée) : +1 PO. Buisson : abri contre les tirs à distance. Rocher : obstacle infranchissable (on ne peut ni y passer ni y poser de créature ; les tirs passent au-dessus).\n\nMOTS-CLÉS\nV Vol (survole les créatures) · F Perforation (l'excès de dégâts touche le héros) · T Provocation (à attaquer en premier) · R Régénération (soigne chaque tour) · I Initiative (frappe en premier).\n\nAPRÈS LE DUEL\nUne victoire peut donner une carte de butin et de l'or. Une victoire en duel donne aussi des essences de nation. Vous pouvez fusionner des cartes identiques (or + essences ; évolution à choisir aux niveaux 3 et 5 ; 3 ou 6 cartes fusionnées d'une nation activent une synergie), fortifier vos créatures avec de l'or (un gain contre une contrepartie) et choisir votre héros parmi vos cartes.\n\nDÉBLOCAGE\nLe mode Cartes s'ouvre quand tous les héros de l'aventure sont débloqués."
 
 
 func _show_help() -> void:

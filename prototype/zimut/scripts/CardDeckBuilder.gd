@@ -353,9 +353,25 @@ func _sync_marks() -> void:
 		lb.text = ""     # V456 : le « Deck ×n » masquait le niveau de la carte → liseré vert à la place
 
 
+## Synergies du deck en tête de liste (dans la zone qui défile : leur nombre ne décale rien).
+func _refresh_synergies() -> void:
+	var lines: Array = []
+	for syn: Variant in JccCards.synergies(_deck):
+		lines.append("✦ " + JccCards.synergy_text(syn))
+	if lines.is_empty():
+		lines.append("Synergy: 3 fused creatures (★2+) of one nation." if JccCards.lang() == "en" else "Synergie : 3 créatures fusionnées (★2+) d'une même nation.")
+	for line: String in lines:
+		var l: Label = UiKit.lbl(line, 17, UiKit.C_GOOD if line.begins_with("✦") else UiKit.C_DIM)
+		l.name = "Synergy"
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(600, 0)
+		_deck_box.add_child(l)
+
+
 func _refresh_deck() -> void:
 	for c: Node in _deck_box.get_children():
 		c.queue_free()
+	_refresh_synergies()
 	var counts: Dictionary = {}
 	for d: Variant in _deck:
 		counts[String(d)] = int(counts.get(String(d), 0)) + 1

@@ -1,0 +1,4 @@
+V463|Mode Cartes, fusion : aux niveaux 3 et 5, choix entre 2 évolutions (coût −1 ou puissance) ; la fusion coûte désormais de l'or et des essences de nation, gagnées en remportant des duels. Les cartes déjà fusionnées ne changent pas.
+V463|Synergies de deck : 3 puis 6 créatures fusionnées d'une même nation donnent un bonus de début de duel, affiché dans le constructeur de deck.
+V463|Fortification : options propres à chaque nation, toujours avec une contrepartie, et une 3e fortification (l'apogée) plus chère et plus puissante. Les cartes déjà fortifiées restent telles quelles.
+V463|Équilibrage mesuré par simulation IA contre IA (tools/sim_jcc_evolutions.gd) et documenté dans MODE_CARTES_TACTIQUE.md (sections 25 et 29).

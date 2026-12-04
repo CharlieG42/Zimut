@@ -1,8 +1,8 @@
 class_name CardFusionUI
 extends Control
-## CardFusionUI.gd — Atelier de fusion du mode Cartes : 2 exemplaires du même niveau -> 1 exemplaire de niveau +1 (max 5).
-## Fortification : une créature gagne +1 PA/PM/PO ou un mot-clé (2 maximum) contre de l'or.
-## Niveau 2+ : créatures +1 ATQ/+1 PV par niveau, sorts +1 à l'effet par niveau, coût en mana −1 au niveau 3 puis au niveau 5.
+## CardFusionUI.gd — Atelier de fusion du mode Cartes : 2 exemplaires du même niveau -> 1 exemplaire de niveau +1 (max 5),
+## contre de l'or et des essences de nation. Niveaux 3 et 5 : choix entre 2 évolutions.
+## Fortification : options de la nation (gain + contrepartie) contre de l'or, 2 puis une apogée.
 
 signal closed(changed: bool)
 
@@ -16,6 +16,9 @@ var _grid: GridContainer
 var _scroll: ScrollContainer
 var _detail: Control
 var _msg: Label
+var _essences: Label
+var _path: String = ""             # évolution choisie ("" : pas encore)
+var _path_key: String = ""
 var _drag_sc: ScrollContainer = null
 var _drag_start: Vector2 = Vector2.ZERO
 var _drag_moved: bool = false
@@ -39,9 +42,11 @@ func _build() -> void:
 	var title: Label = UiKit.lbl("⚗  Fusion & fortification", 40, UiKit.C_GOLD, true)
 	title.position = Vector2(40, 18)
 	add_child(title)
-	var sub: Label = UiKit.lbl("2 cartes identiques → niveau +1 (max 5 ★) · Fortification : une créature gagne PA/PM/PO ou un mot-clé (or).", 22, UiKit.C_DIM)
-	sub.position = Vector2(560, 34)
-	add_child(sub)
+	_essences = UiKit.lbl("", 19, UiKit.C_DIM)
+	_essences.position = Vector2(540, 22)
+	_essences.size = Vector2(1360, 60)
+	_essences.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_essences)
 	var left := PanelContainer.new()
 	left.position = Vector2(1250, 90)
 	left.size = Vector2(640, 960)
@@ -103,98 +108,140 @@ func _refresh() -> void:
 	_refresh_detail()
 
 
+func _tr2(fr: String, en: String) -> String:
+	return en if JccCards.lang() == "en" else fr
+
+
+func _refresh_essences() -> void:
+	var parts: Array = []
+	for n: String in JccCards.SYNERGIES:
+		parts.append("%s %d" % [n, JccCollection.essence(save, n)])
+	_essences.text = _tr2("Essences (gagnées en duel) : ", "Essences (won in duels): ") + " · ".join(PackedStringArray(parts))
+
+
+func _text(t: String, fs: int, col: Color, y: float) -> Label:
+	var l: Label = UiKit.lbl(t, fs, col)
+	l.position = Vector2(10, y)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size = Vector2(590, 0)
+	l.custom_minimum_size = Vector2(590, 0)
+	_detail.add_child(l)
+	return l
+
+
+func _card_view(key: String, x: float) -> void:
+	var v := JccCardView.new()
+	v.position = Vector2(x, 10)
+	v.size = Vector2(270, 390)
+	v.set_card(JccCards.get_card(key))
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_detail.add_child(v)
+
+
 func _refresh_detail() -> void:
 	for c: Node in _detail.get_children():
 		c.queue_free()
+	_refresh_essences()
+	_msg = null
 	if _selected == "" or JccCollection.owned(save, _selected) <= 0:
 		_selected = ""
-		var hint: Label = UiKit.lbl("Touchez une carte pour la fusionner.", 24, UiKit.C_DIM)
-		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		hint.custom_minimum_size = Vector2(500, 0)
-		_detail.add_child(hint)
+		_text(_tr2("Touchez une carte pour la fusionner.", "Tap a card to fuse it."), 24, UiKit.C_DIM, 0.0)
 		_add_close()
 		return
+	if _path_key != _selected:
+		_path_key = _selected
+		_path = ""
 	var lvl: int = JccCards.level_of(_selected)
-	var cur := JccCardView.new()
-	cur.position = Vector2(10, 10)
-	cur.size = Vector2(270, 390)
-	cur.set_card(JccCards.get_card(_selected))
-	cur.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_detail.add_child(cur)
-	if lvl < JccCards.MAX_LEVEL and JccCards.forts_of(_selected) == "":
+	var forts: String = JccCards.forts_of(_selected)
+	var can_level: bool = lvl < JccCards.MAX_LEVEL and forts == ""
+	var evolves: bool = can_level and (lvl + 1) in JccCards.EVO_LEVELS
+	_card_view(_selected, 10.0)
+	if can_level:
 		var arrow: Label = UiKit.lbl("→", 60, UiKit.C_GOLD, true)
 		arrow.position = Vector2(290, 160)
 		_detail.add_child(arrow)
-		var nxt := JccCardView.new()
-		nxt.position = Vector2(340, 10)
-		nxt.size = Vector2(270, 390)
-		nxt.set_card(JccCards.get_card(JccCards.key_of(JccCards.base_of(_selected), lvl + 1)))
-		nxt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_detail.add_child(nxt)
-	var own: int = JccCollection.owned(save, _selected)
-	var info: Label = UiKit.lbl("Possédées : %d · Niveau %d/%d" % [own, lvl, JccCards.MAX_LEVEL], 24, UiKit.C_TXT)
-	info.position = Vector2(10, 410)
-	_detail.add_child(info)
-	var rule: Label = UiKit.lbl(_bonus_text(lvl), 18, UiKit.C_DIM)
-	rule.position = Vector2(10, 452)
-	rule.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rule.custom_minimum_size = Vector2(590, 0)
-	_detail.add_child(rule)
-	var fort_y: float = 520.0
-	var is_creature: bool = String(JccCards.get_card(_selected)["type"]) == "Creature"
-	var forts: String = JccCards.forts_of(_selected)
-	var gold: int = int(save.get("gold", 0))
-	if is_creature:
-		var fl: Label = UiKit.lbl("✚ Fortification %d/%d — %d or (vous : %d)" % [forts.length(), JccCards.MAX_FORTS, JccCollection.fort_cost(_selected), gold], 22, UiKit.C_GOLD)
-		fl.position = Vector2(10, fort_y)
-		_detail.add_child(fl)
-		if forts != "":
-			var names: Array = []
-			for ch in forts:
-				names.append(String(JccCards.FORTS[String(ch)]["label"]))
-			var dj: Label = UiKit.lbl("Déjà : " + ", ".join(PackedStringArray(names)), 20, UiKit.C_DIM)
-			dj.position = Vector2(10, fort_y + 30)
-			_detail.add_child(dj)
-		var gx: int = 0
-		for code: String in JccCards.FORTS.keys():
-			var fb: Button = UiKit.btn(String(JccCards.FORTS[code]["label"]), Color(0.95, 0.75, 0.3), 20, Vector2(144, 48))
-			fb.position = Vector2(10.0 + float(gx % 4) * 150.0, fort_y + 62.0 + float(gx / 4) * 56.0)
-			fb.disabled = JccCollection.fort_error(save, _selected, code) != ""
-			fb.pressed.connect(func() -> void: _do_fortify(code))
-			_detail.add_child(fb)
-			gx += 1
-	var b: Button = UiKit.btn("⚗  Fusionner (2 → 1)", Color(0.75, 0.5, 0.95), 30, Vector2(590, 80))
-	b.position = Vector2(10, 690)
-	b.disabled = not JccCollection.can_fuse(save, _selected)
+		var path: String = _path if _path != "" else ("a" if JccCards.evolution_useful(_selected, "a") else "b")
+		_card_view(JccCards.key_of(JccCards.base_of(_selected), lvl + 1, "", JccCards.paths_of(_selected) + (path if evolves else "")), 340.0)
+	_text(_tr2("Possédées : %d · Niveau %d/%d", "Owned: %d · Level %d/%d") % [JccCollection.owned(save, _selected), lvl, JccCards.MAX_LEVEL], 22, UiKit.C_TXT, 405.0)
+	if can_level:
+		var nat: String = JccCollection.essence_nation(_selected)
+		var have: int = JccCollection.essence_total(save) if nat == "" else JccCollection.essence(save, nat)
+		_text(_tr2("Fusion : %d or (vous : %d) · %d essence(s) %s (vous : %d)", "Fusion: %d gold (you: %d) · %d %s essence(s) (you: %d)")
+			% [JccCollection.fuse_gold(_selected), int(save.get("gold", 0)), JccCollection.fuse_essence(_selected), nat if nat != "" else _tr2("au choix", "any"), have], 19, UiKit.C_DIM, 437.0)
+		if evolves:
+			var px: float = 10.0
+			for p: String in ["a", "b"]:
+				var info: Dictionary = JccCards.evolution_info(_selected, lvl + 1, p)
+				var eb: Button = UiKit.btn("%s%s\n%s" % ["✔ " if _path == p else "", info["name"], info["text"]], Color(0.55, 0.8, 0.95) if _path == p else Color(0.5, 0.52, 0.62), 19, Vector2(290, 76))
+				eb.name = "Evo_" + p
+				eb.position = Vector2(px, 470)
+				eb.disabled = not JccCards.evolution_useful(_selected, p)
+				eb.pressed.connect(func() -> void:
+					_path = p
+					_refresh_detail())
+				_detail.add_child(eb)
+				px += 300.0
+		else:
+			_text(_bonus_text(), 19, UiKit.C_DIM, 480.0)
+	if String(JccCards.get_card(_selected)["type"]) == "Creature":
+		_build_forts(forts)
+	var b: Button = UiKit.btn(_tr2("⚗  Fusionner (2 → 1)", "⚗  Fuse (2 → 1)"), Color(0.75, 0.5, 0.95), 30, Vector2(590, 74))
+	b.name = "FuseButton"
+	b.position = Vector2(10, 745)
+	b.disabled = not JccCollection.can_fuse(save, _selected) or (evolves and _path == "")
 	b.pressed.connect(_do_fuse)
 	_detail.add_child(b)
-	_msg = UiKit.lbl("", 22, UiKit.C_GOOD)
-	_msg.position = Vector2(10, 780)
-	_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_msg.custom_minimum_size = Vector2(590, 0)
-	_detail.add_child(_msg)
-	if lvl >= JccCards.MAX_LEVEL:
-		_msg.text = "Niveau maximum atteint."
-	elif forts != "":
-		_msg.text = "Une carte fortifiée ne peut plus être fusionnée."
-		_msg.add_theme_color_override("font_color", UiKit.C_DIM)
-	elif own < JccCollection.FUSE_COST:
-		_msg.text = "Il faut 2 exemplaires du même niveau."
-		_msg.add_theme_color_override("font_color", UiKit.C_DIM)
+	var why: String = JccCollection.fuse_error(save, _selected)
+	if why == "" and evolves and _path == "":
+		why = _tr2("Choisissez une évolution.", "Choose an evolution.")
+	_msg = _text(why, 20, UiKit.C_DIM, 828.0)
 	_add_close()
 
 
-func _bonus_text(lvl: int) -> String:
-	var n: int = lvl + 1
-	var parts: Array = ["Niveau %d : créatures +1 ATQ / +1 PV, sorts +1 à l'effet" % n]
-	if n == 3 or n == 5:
-		parts.append("coût en mana −1")
-	return " · ".join(parts) + "."
+func _build_forts(forts: String) -> void:
+	var y: float = 560.0
+	var title: String = _tr2("✚ Fortification %d/%d", "✚ Fortification %d/%d") % [forts.length(), JccCards.MAX_FORTS]
+	if forts.length() < JccCards.MAX_FORTS:
+		title += _tr2(" — %d or", " — %d gold") % JccCollection.fort_cost(_selected)
+	_text(title, 21, UiKit.C_GOLD, y)
+	if forts != "":
+		var names: Array = []
+		for ch in forts:
+			names.append(JccCards.fort_name(String(ch)))
+		_text(_tr2("Déjà : ", "Applied: ") + ", ".join(PackedStringArray(names)), 18, UiKit.C_DIM, y + 28.0)
+	if forts.length() >= JccCards.MAX_FORTS:
+		return
+	var apex_turn: bool = forts.length() == JccCards.MAX_FORTS - 1
+	var codes: Array = []
+	for code: Variant in JccCards.fort_options(_selected):
+		if bool(JccCards.FORTS[String(code)].get("apex", false)) == apex_turn:
+			codes.append(String(code))
+	var x: float = 10.0
+	var bw: float = 590.0 if apex_turn else 190.0
+	for code: String in codes:
+		var price: String = JccCards.fort_price(code, _selected)
+		var label: String = "%s\n%s\n%s" % [JccCards.fort_name(code), JccCards.fort_gain(code), price]
+		var fb: Button = UiKit.btn(label, Color(0.95, 0.75, 0.3), 17, Vector2(bw, 100))
+		fb.name = "Fort_" + code
+		fb.clip_text = true
+		fb.position = Vector2(x, y + 58.0)
+		fb.disabled = JccCollection.fort_error(save, _selected, code) != ""
+		fb.tooltip_text = JccCollection.fort_error(save, _selected, code)
+		fb.pressed.connect(func() -> void: _do_fortify(code))
+		_detail.add_child(fb)
+		x += 200.0
+
+
+func _bonus_text() -> String:
+	var creature: bool = String(JccCards.get_card(_selected)["type"]) == "Creature"
+	if creature:
+		return _tr2("Niveau suivant : +1 ATQ / +1 PV.", "Next level: +1 ATK / +1 HP.")
+	return _tr2("Niveau suivant : effet +1.", "Next level: effect +1.")
 
 
 func _add_close() -> void:
-	var back: Button = UiKit.btn("Retour", Color(0.7, 0.45, 0.4), 26, Vector2(590, 70))
-	back.position = Vector2(10, 870)
+	var back: Button = UiKit.btn("Retour", Color(0.7, 0.45, 0.4), 26, Vector2(590, 64))
+	back.position = Vector2(10, 872)
 	back.pressed.connect(func() -> void: closed.emit(_changed))
 	_detail.add_child(back)
 
@@ -207,11 +254,15 @@ func _do_fortify(code: String) -> void:
 	_selected = res
 	_refresh()
 	if _msg != null and is_instance_valid(_msg):
-		_msg.text = "Fortification : %s !" % String(JccCards.FORTS[code]["label"])
+		_msg.text = _tr2("Fortification : %s !", "Fortified: %s!") % JccCards.fort_name(code)
+		_msg.add_theme_color_override("font_color", UiKit.C_GOOD)
 
 
 func _do_fuse() -> void:
-	var res: String = JccCollection.fuse(save, _selected)
+	var next: int = JccCards.level_of(_selected) + 1
+	if next in JccCards.EVO_LEVELS and _path == "":
+		return
+	var res: String = JccCollection.fuse(save, _selected, _path if _path != "" else "a")
 	if res == "":
 		return
 	_changed = true
@@ -219,7 +270,8 @@ func _do_fuse() -> void:
 	var ach: Array = JccCollection.check_achievements(save)
 	_refresh()
 	if _msg != null and is_instance_valid(_msg):
-		_msg.text = "Fusion réussie : niveau %d !" % JccCards.level_of(res)
+		_msg.text = _tr2("Fusion réussie : niveau %d !", "Fusion done: level %d!") % JccCards.level_of(res)
+		_msg.add_theme_color_override("font_color", UiKit.C_GOOD)
 		for a: Variant in ach:
 			_msg.text += "  🏆 %s (+%d or)" % [String((a as Dictionary)["name"]), int((a as Dictionary)["gold"])]
 
