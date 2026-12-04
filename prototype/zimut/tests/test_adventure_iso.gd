@@ -54,6 +54,38 @@ func _run() -> void:
 	ck(outside > 200, "forêt autour de la zone (%d arbres hors zone)" % outside)
 	ck(IW.decor_texture("oak1") != null and IW.decor_texture("grass1") != null, "sprites de décor de la Sylve chargés")
 
+	# Décor des nations : chaque biome pioche dans le dossier de sa nation (mêmes noms de rôle partout).
+	var roles: Array[String] = ["arbre", "rocher", "buisson", "herbe", "fleur", "champignons", "maison", "tronc"]
+	for biome: String in IW.NATION_DIR.keys():
+		var nat: String = String(IW.NATION_DIR[biome])
+		var missing: Array[String] = []
+		for r: String in roles:
+			if IW.decor_texture(nat + "/" + r) == null:
+				missing.append(r)
+		ck(missing.is_empty(), "nation %s (%s) : éléments de base présents %s" % [nat, biome, str(missing)])
+		var trees: Array = IW.decor_choices(biome, "tree")
+		ck(not trees.is_empty() and String(trees[0][0]).begins_with(nat + "/"), "%s : arbres de la nation" % biome)
+		ck(not IW.decor_choices(biome, "building").is_empty(), "%s : bâtisses disponibles" % biome)
+	var forest: Array = IW.decor_choices("Forêt", "tree")
+	var has_sylve: bool = false
+	for ch: Array in forest:
+		has_sylve = has_sylve or String(ch[0]).begins_with("sylve/")
+	ck(has_sylve and String(forest[0][0]).begins_with("sylvestre/"), "Forêt : Sylvestre + Sylve mêlées")
+	ck(String(IW.decor_choices("Donjon", "tree")[0][0]).begins_with("sylve/"), "biome sans nation → repli Sylve")
+	# Hameaux : bâtisses sur des obstacles proches des lieux (passage et combat inchangés).
+	var ham: Dictionary = IW.hamlet_cells(t)
+	var on_obstacles: bool = true
+	for hc: Vector2i in ham.keys():
+		on_obstacles = on_obstacles and (t["obstacles"] as Dictionary).has(hc)
+	ck((t["pois"] as Array).is_empty() or ham.size() > 0, "hameaux autour des lieux (%d bâtisses)" % ham.size())
+	ck(on_obstacles, "les bâtisses remplacent des obstacles (rien de nouveau à contourner)")
+	var r3 := RandomNumberGenerator.new()
+	r3.seed = 5
+	var fams: Dictionary = {}
+	for e3: Array in IW.decor_list(t, r3):
+		fams[String(e3[0]).get_slice("#", 0)] = true
+	ck(ham.is_empty() or fams.has("building"), "liste de décor : bâtisses posées")
+
 	# Modèles 3D : héros (clips), PNJ, monstre sans squelette, repli Zimut.
 	var hero: Node3D = IA.hero("Sylvain", 2.0)
 	ck(String(hero.model_key) == "Sylvain" and hero.get("_ap") != null, "héros Sylvain : modèle 3D riggé avec animations")

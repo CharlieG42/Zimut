@@ -8,7 +8,7 @@ Même monde, même sauvegarde, mêmes combats que les autres vues : seule la pr�
 | Élément | Rendu |
 |---|---|
 | Sol | **sol peint** (shader) à partir des tuiles 2:1 des combats (`assets/sprites/tiles/<biome>_ground_XX.png`) : deux grilles de tuiles décalées et fondues (plus aucun liseré de tuile), sentiers aux bords irréguliers fondus dans l'herbe (terre battue en forêt), ombre de contact au pied des arbres et des lisières, grandes taches de couleur, ombre des nuages qui passe ; vignette douce |
-| Décor | les sprites illustrés de la Sylve (`assets/sprites/decor/sylve/`) en cartes verticales tournées vers la caméra ; herbes et fleurs semées ; forêt dense autour de la zone et dans les vides |
+| Décor | les **éléments illustrés de la Nation** (`assets/sprites/decor/<nation>/`, mêmes noms de rôle partout : `arbre`, `rocher`, `buisson`, `herbe`, `maison`, `tour`…) en cartes verticales tournées vers la caméra ; la Forêt mêle la Sylvestre aux sprites de la Sylve ; herbes et fleurs semées ; forêt dense autour de la zone et dans les vides ; **hameaux** autour des lieux (les obstacles les plus proches deviennent maisons, tours, échoppes… sans rien changer au passage ni aux combats) |
 | Héros | le **modèle 3D du héros de tête** (`assets/heroes3d/`, clips Idle / Walk), repli sur Zimut |
 | PNJ | Aldric, le druide (modèle 3D `druide.glb`), près du départ de la Sylve |
 | Monstres | modèles 3D `assets/monstres3d/` (lutin ; yeti en Montagne ; harpie dans les Vents), 1 à 3 par groupe selon l'effectif, étiquette nom · niveau · effectif |
@@ -77,12 +77,29 @@ godot --headless --path . -s tests/test_adventure_iso.gd
 godot --headless --path . -s tests/test_iso_combat.gd
 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibility --resolution 1920x864 \
   --path . -s tests/shot_adventure_iso.gd -- /tmp/iso
+xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibility --resolution 1280x720 \
+  --path . -s tests/shot_iso_nations.gd -- /tmp/iso        # une zone par biome
 ```
+
+## Éléments de décor des Nations
+
+| Biome | Dossier | Biome | Dossier |
+|---|---|---|---|
+| Forêt | `sylvestre` (+ `sylve`) | Ombres | `ombres` |
+| Brasier | `brasier` | Désert | `sables` |
+| Brumes | `brumes` | Marées | `marees` |
+| Montagne | `cimes` | Cristaux | `cristaux` |
+| Vents | `vents` | Rouages | `rouages` |
+
+Les éléments sont redécoupés depuis les planches `prompts_sprites/biome_<nation>_elements.png` par
+`tools/decor_nations.py` (renommage par rôle, fond uni de la planche retiré, reflets clairs gardés opaques, halos
+lumineux en fondu). Les planches ne sont pas copiées dans le jeu ; les PNG sont importés en WebP avec perte
+(≈ 20 Mo → 4 Mo dans l'APK). Familles → rôles : `AdvIsoWorld.NATION_FAMILY`, largeurs : `ROLE_WIDTH`.
 
 ## Limites connues (bêta)
 
 - Le combat sur la carte recharge la scène (même cadrage, même décor) ; HUD du combat Tactique.
-- Décor de la Sylve dans toutes les Nations (seules les tuiles de sol suivent le biome).
+- Décor des Nations : un seul visuel par rôle (une herbe, une fleur…) — la variété vient des tailles et des miroirs.
 - Un seul modèle de monstre par biome, quel que soit le nom du groupe.
 - HUD repris du monde ouvert 3D (la maquette prévoit des panneaux sombres bordés d'or).
 - Non mesuré sur téléphone. Coût attendu modeste : sol en une maille, ≈ 4 000 sprites de décor en ~29 appels de
