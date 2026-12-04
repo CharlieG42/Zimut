@@ -1,0 +1,440 @@
+extends "res://scripts/adventure3d/AdventureOpen3D.gd"
+## AdventureIso.gd — Mode « Iso (bêta) » : l'Aventure en vue isométrique façon Wakfu, avec les modèles 3D.
+##
+## Même monde, même sauvegarde et mêmes combats que les autres vues d'Aventure : toute la logique vient
+## d'AdventureOpen3D (AdventureManager / AdventureMobs / ProgressionManager, lieux, donjons, portes,
+## mini-carte, héros, butin, retour au même endroit après un combat). Ce script ne change que :
+##   - le monde : AdvIsoWorld (tuiles isométriques des combats + décor illustré de la Sylve, forêt autour) ;
+##   - la caméra et le joueur : AdvIsoExplorer (orthographique fixe, modèle 3D du héros de tête) ;
+##   - les commandes : toucher le sol pour s'y rendre (le stick reste disponible en bas à gauche),
+##     pincer / molette pour zoomer, plus de rotation de caméra ;
+##   - les monstres et le PNJ : vrais modèles 3D (AdvIsoActor) ;
+##   - l'entrée en combat : la grille de combat s'allume au sol avant de passer au combat Tactique.
+## La vue est mémorisée dans la sauvegarde (adventure_view = "iso") : on revient ici après chaque combat.
+##
+## Lancement : « Mes Parties » → bouton de mode « Iso (bêta) ».
+
+const VIEW := "iso"
+const NPC_TALK_DIST := 2.6
+const ARENA_RADIUS := 4               # demi-côté (en cases) de la grille allumée à l'entrée en combat
+const ARENA_TIME := 0.75
+
+var _npc: AdvIsoActor = null
+var _npc_talked: bool = false
+var _tap_marker: MeshInstance3D = null
+var _tap_tween: Tween = null
+var _press_pos: Vector2 = Vector2.ZERO
+var _press_index: int = -1
+var _pinch: Dictionary = {}           # index -> position, pour le zoom à deux doigts
+var _pinch_dist: float = 0.0
+var _entering_combat: bool = false
+
+
+func _ready() -> void:
+	var save: Dictionary = GameManager.active_save
+	if save.is_empty() or GameManager.active_slot < 0:
+		get_tree().change_scene_to_file("res://scenes/SaveSlots.tscn")
+		return
+	_rng.randomize()
+	save["adventure_view"] = VIEW     # avant le chargement : les planches 2D ne sont actives que dans la carte 2D
+	manager = Node.new()
+	manager.set_script(load("res://scripts/AdventureManager.gd"))
+	add_child(manager)
+	manager.load_state(save, GameManager.active_slot)
+	manager.save["adventure_view"] = VIEW
+	manager.persist()
+	zone_id = manager.zone_id()
+	terrain = AdventureTerrain.zone_terrain(zone_id)
+	_build_environment()
+	world_root = AdvIsoWorld.build(zone_id)
+	add_child(world_root)
+	_build_explorer()
+	_build_hud()
+	_spawn_static_markers()
+	_spawn_npc()
+	manager.ensure_mobs()
+	_sync_mobs(true)
+	var p0 := Vector2(explorer.position.x, explorer.position.z)
+	for id: int in _mob_nodes.keys():
+		var n0: Node3D = _mob_nodes[id]
+		if Vector2(n0.position.x, n0.position.z).distance_to(p0) <= MOB_TOUCH_DIST:
+			_declined_mobs[id] = true
+	for key: String in ProgressionManager.pois_of(zone_id).keys():
+		var poi: Dictionary = ProgressionManager.pois_of(zone_id)[key]
+		if not Dungeons.is_dungeon(poi):
+			continue
+		var ctr: Vector3 = Adv3DWorld.cell_center(AdventureTerrain.parse(key))
+		if Vector2(ctr.x, ctr.z).distance_to(p0) <= POI_TOUCH_DIST:
+			_declined_pois[key] = true
+	PlayTimer.playtime_updated.connect(_on_playtime_updated)
+	_show_toast("%s — niveau %d" % [manager.zone_name(), ProgressionManager.adventure_zone_level(zone_id)])
+	_show_pending_rewards.call_deferred()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Lumière : le sol et le décor sont peints (sans éclairage) ; la lumière sert aux marqueurs 3D
+# ═══════════════════════════════════════════════════════════════════════
+
+func _build_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.13, 0.20, 0.10)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.86, 0.88, 0.84)
+	env.ambient_light_energy = 0.75
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.glow_enabled = not GfxQuality.low()
+	env.glow_intensity = 0.35
+	env.glow_bloom = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.06
+	env.adjustment_contrast = 1.04
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 0.9
+	sun.rotation_degrees = Vector3(-55.0, -20.0, 0.0)
+	sun.shadow_enabled = false
+	add_child(sun)
+
+
+func _build_explorer() -> void:
+	var ex := AdvIsoExplorer.new()
+	ex.terrain = terrain
+	ex.zone_id = zone_id
+	ex.hero_class = String(manager.hero_class())
+	ex.name = "Explorer"
+	explorer = ex
+	add_child(explorer)
+	explorer.place_at(_start_position())
+	explorer.cell_changed.connect(_on_cell_changed)
+	_companion = Adv3DCompanion.create(terrain, explorer)
+	if _companion != null:
+		add_child(_companion)
+		_companion.place_near_target()
+	_tap_marker = _make_tap_marker()
+	add_child(_tap_marker)
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  HUD : celui du monde ouvert, sans stick de caméra
+# ═══════════════════════════════════════════════════════════════════════
+
+func _build_hud() -> void:
+	super._build_hud()
+	if _cam_stick != null:
+		_cam_stick.queue_free()
+		_cam_stick = null
+	if _stick != null:
+		# Stick plus discret, coin bas-gauche : le reste de l'écran sert au déplacement au toucher.
+		_stick.anchor_top = 0.55
+		_stick.anchor_right = 0.26
+	var tag: Label = U.lbl("Vue iso · bêta — touchez le sol pour vous déplacer", 17, Color(0.95, 0.88, 0.62))
+	tag.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	tag.add_theme_constant_override("outline_size", 6)
+	tag.position = Vector2(26, 116)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_zone_label.get_parent().add_child(tag)
+
+
+## Toucher (ou clic gauche) sur le sol : s'y rendre. Deux doigts : zoom. Molette : zoom.
+func _on_look_input(event: InputEvent) -> void:
+	if _modal_root != null or _overlay != null or _entering_combat:
+		return
+	var iso := explorer as AdvIsoExplorer
+	if event is InputEventScreenTouch:
+		var t := event as InputEventScreenTouch
+		if t.pressed:
+			_pinch[t.index] = t.position
+			if _pinch.size() == 1:
+				_press_index = t.index
+				_press_pos = t.position
+			else:
+				_press_index = -1
+				_pinch_dist = _pinch_span()
+		else:
+			_pinch.erase(t.index)
+			if t.index == _press_index and not t.canceled and t.position.distance_to(_press_pos) < 28.0:
+				_tap_at(t.position)
+			if t.index == _press_index:
+				_press_index = -1
+	elif event is InputEventScreenDrag:
+		var d := event as InputEventScreenDrag
+		if _pinch.has(d.index):
+			_pinch[d.index] = d.position
+		if _pinch.size() >= 2:
+			var span: float = _pinch_span()
+			if _pinch_dist > 1.0 and span > 1.0:
+				iso.zoom_camera(_pinch_dist / span)
+			_pinch_dist = span
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			iso.zoom_camera(0.9)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			iso.zoom_camera(1.1)
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_press_pos = mb.position
+			elif mb.position.distance_to(_press_pos) < 28.0:
+				_tap_at(mb.position)
+
+
+func _pinch_span() -> float:
+	var pts: Array = _pinch.values()
+	if pts.size() < 2:
+		return 0.0
+	return (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+
+
+## Destination touchée : le PNJ, un groupe de monstres ou un point du sol.
+func _tap_at(screen_pos: Vector2) -> void:
+	var iso := explorer as AdvIsoExplorer
+	var hit: Variant = iso.ground_point(screen_pos)
+	if hit == null:
+		return
+	var p: Vector3 = hit
+	# Toucher un personnage : on vise la case voisine la plus proche du joueur.
+	var target: Vector3 = p
+	for id: int in _mob_nodes.keys():
+		var n: Node3D = _mob_nodes[id]
+		if is_instance_valid(n) and Vector2(n.position.x, n.position.z).distance_to(Vector2(p.x, p.z)) < 1.6:
+			target = n.position
+			_declined_mobs.erase(id)
+	if _npc != null and Vector2(_npc.position.x, _npc.position.z).distance_to(Vector2(p.x, p.z)) < 1.6:
+		target = _npc.position + (explorer.position - _npc.position).normalized() * 1.4
+		_npc_talked = false
+	if iso.go_to(target):
+		_show_tap_marker(target, true)
+	else:
+		_show_tap_marker(p, false)
+
+
+func go_to_world(p: Vector3) -> bool:
+	return (explorer as AdvIsoExplorer).go_to(p)
+
+
+func _make_tap_marker() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1.6, 1.6)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = _ring_texture()
+	mat.albedo_color = Color(1.0, 0.95, 0.75, 0.0)
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	pm.material = mat
+	mi.mesh = pm
+	mi.rotation.y = AdvIsoWorld.CAM_YAW
+	mi.visible = false
+	return mi
+
+
+func _show_tap_marker(p: Vector3, ok: bool) -> void:
+	if _tap_marker == null:
+		return
+	var mat := (_tap_marker.mesh as PlaneMesh).material as StandardMaterial3D
+	_tap_marker.position = Vector3(p.x, 0.04, p.z)
+	_tap_marker.visible = true
+	_tap_marker.scale = Vector3.ONE * 1.3
+	var col: Color = Color(1.0, 0.95, 0.72, 0.95) if ok else Color(1.0, 0.45, 0.35, 0.95)
+	mat.albedo_color = col
+	if _tap_tween != null and _tap_tween.is_valid():
+		_tap_tween.kill()
+	_tap_tween = create_tween().set_parallel(true)
+	_tap_tween.tween_property(_tap_marker, "scale", Vector3.ONE * 0.8, 0.35)
+	_tap_tween.tween_property(mat, "albedo_color:a", 0.0, 0.9).set_delay(0.3)
+
+
+static func _ring_texture() -> Texture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.62, Color(1, 1, 1, 0))
+	g.add_point(0.74, Color(1, 1, 1, 1))
+	g.add_point(0.86, Color(1, 1, 1, 0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 128
+	gt.height = 128
+	return gt
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Monstres et PNJ : vrais modèles 3D
+# ═══════════════════════════════════════════════════════════════════════
+
+func _sync_mobs(snap: bool) -> void:
+	var alive: Dictionary = {}
+	for g: Dictionary in manager.mobs():
+		var id: int = int(g.get("id", -1))
+		alive[id] = true
+		if not _mob_nodes.has(id):
+			var node: Node3D = _make_mob_group(g)
+			node.position = Adv3DWorld.cell_center(AdventureMobs.pos_of(g))
+			world_root.add_child(node)
+			_mob_nodes[id] = node
+		elif snap:
+			(_mob_nodes[id] as Node3D).position = Adv3DWorld.cell_center(AdventureMobs.pos_of(g))
+	for id2: int in _mob_nodes.keys():
+		if not alive.has(id2):
+			if is_instance_valid(_mob_nodes[id2]):
+				(_mob_nodes[id2] as Node3D).queue_free()
+			_mob_nodes.erase(id2)
+
+
+## Groupe de monstres : 1 à 3 modèles (selon l'effectif) + étiquette « nom · niv. · effectif ».
+func _make_mob_group(g: Dictionary) -> Node3D:
+	var n := Node3D.new()
+	var count: int = clampi(int(g.get("count", 3)), 1, 6)
+	var elite: bool = bool(g.get("elite", false))
+	var shown: int = 1 if count <= 1 else (2 if count <= 3 else 3)
+	var offsets: Array = [Vector3.ZERO, Vector3(-0.85, 0.0, 0.55), Vector3(0.6, 0.0, 0.85)]
+	var shadows: Array = []
+	for i: int in range(shown):
+		var a: AdvIsoActor = AdvIsoActor.monster(manager.zone_biome(), 2.2 if elite else 1.7)
+		a.position = offsets[i]
+		a.rotation.y = AdvIsoWorld.CAM_YAW + randf_range(-0.5, 0.5)
+		n.add_child(a)
+		shadows.append(Vector3(a.position.x, a.position.z, 0.5))
+	n.add_child(AdvIsoWorld.make_shadows(shadows))
+	var lbl := Label3D.new()
+	lbl.text = "%s · niv. %d%s" % [AdventureMobs.label(g, manager.zone_biome()).split("·")[-1].strip_edges(), int(g.get("level", 1)),
+		("  ×%d" % count) if count > 1 else ""]
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.fixed_size = true
+	lbl.pixel_size = 0.0016
+	lbl.font_size = 34
+	lbl.outline_size = 12
+	lbl.modulate = Color(1.0, 0.82, 0.74) if not elite else Color(1.0, 0.55, 0.45)
+	lbl.outline_modulate = Color(0.18, 0.04, 0.03, 0.95)
+	lbl.position = Vector3(0.0, 3.0 if elite else 2.5, 0.0)
+	n.add_child(lbl)
+	return n
+
+
+## Un PNJ par zone de départ (la Sylve) : le druide Aldric, près du point d'arrivée.
+func _spawn_npc() -> void:
+	if zone_id != "foret_sylve":
+		return
+	var st: Vector2i = terrain["start"]
+	var spot: Vector2i = st
+	for d: Vector2i in [Vector2i(2, -1), Vector2i(1, -2), Vector2i(2, 1), Vector2i(-1, -2), Vector2i(3, 0), Vector2i(0, 2)]:
+		var c: Vector2i = st + d
+		if AdventureTerrain.walkable(zone_id, c) and not (terrain["paths"] as Dictionary).has(c):
+			spot = c
+			break
+	if spot == st:
+		return
+	_npc = AdvIsoActor.hero("Druide", 2.3)
+	_npc.position = Adv3DWorld.cell_center(spot) + Vector3(0.4, 0.0, -0.4)
+	_npc.rotation.y = AdvIsoWorld.CAM_YAW
+	world_root.add_child(_npc)
+	_npc.add_child(AdvIsoWorld.make_shadows([Vector3(0.0, 0.0, 0.55)]))
+	var mark := Label3D.new()
+	mark.text = "!"
+	mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	mark.no_depth_test = true
+	mark.fixed_size = true
+	mark.pixel_size = 0.0016
+	mark.font_size = 48
+	mark.outline_size = 12
+	mark.modulate = Color(1.0, 0.85, 0.30)
+	mark.outline_modulate = Color(0.25, 0.15, 0.02)
+	mark.position = Vector3(0.0, 2.9, 0.0)
+	mark.name = "Mark"
+	_npc.add_child(mark)
+	# Le PNJ bloque sa case comme un bâtiment de lieu (x, z, rayon).
+	(terrain["solids"] as Array).append(Vector3(_npc.position.x, _npc.position.z, 0.6))
+
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if explorer != null:
+		AdvIsoWorld.set_focus(explorer.position)
+	if _npc == null or explorer == null or _left or _modal_root != null:
+		return
+	var mark: Node3D = _npc.get_node_or_null("Mark")
+	if mark != null:
+		mark.position.y = 2.9 + sin(_anim_t * 3.0) * 0.08
+	var dist: float = Vector2(_npc.position.x - explorer.position.x, _npc.position.z - explorer.position.z).length()
+	if dist > NPC_TALK_DIST + 1.5:
+		_npc_talked = false
+	elif dist <= NPC_TALK_DIST and not _npc_talked:
+		_npc_talked = true
+		_talk_npc()
+
+
+func _talk_npc() -> void:
+	(explorer as AdvIsoExplorer).stop()
+	var to: Vector3 = explorer.position - _npc.position
+	_npc.rotation.y = atan2(to.x, to.z)
+	var box: VBoxContainer = _modal("Aldric, druide de la Sylve", Color(0.45, 0.80, 0.42))
+	var t: Label = U.lbl("Bienvenue, voyageur. Des meutes rôdent dans la Grande Forêt : touchez-en une pour l'affronter.\n" +
+		"Chaque victoire profite à toute votre équipe, dans tous les modes.\n\nTouchez le sol pour vous déplacer ; pincez l'écran pour zoomer.", 22, U.C_TXT)
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(t)
+	var ok: Button = _btn("EN ROUTE", Color(0.45, 0.80, 0.42), 24, Vector2(260, 80))
+	ok.pressed.connect(_close_modal)
+	box.add_child(ok)
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Entrée en combat : la grille s'allume sur la carte, puis combat Tactique
+# ═══════════════════════════════════════════════════════════════════════
+
+func _start_mob_combat(g: Dictionary) -> void:
+	if _entering_combat:
+		return
+	_entering_combat = true
+	(explorer as AdvIsoExplorer).stop()
+	explorer.frozen = true
+	var mob_pos: Vector3 = Adv3DWorld.cell_center(AdventureMobs.pos_of(g))
+	_light_arena((explorer.position + mob_pos) * 0.5)
+	get_tree().create_timer(ARENA_TIME).timeout.connect(_go_combat.bind(g))
+
+
+func _go_combat(g: Dictionary) -> void:
+	super._start_mob_combat(g)
+
+
+## Cases de combat (losanges) autour du point de rencontre, allumées en vague depuis le centre.
+func _light_arena(center: Vector3) -> void:
+	var root := Node3D.new()
+	root.name = "Arena"
+	add_child(root)
+	var half: float = Adv3DWorld.CELL / float(AdvIsoWorld.SUB)
+	var c0: Vector2i = Vector2i(floori(center.x / half), floori(center.z / half))
+	var r: int = ARENA_RADIUS * AdvIsoWorld.SUB
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(half * 0.9, half * 0.9)
+	for dz: int in range(-r, r + 1):
+		for dx: int in range(-r, r + 1):
+			var dist: float = Vector2(dx, dz).length()
+			if dist > float(r) + 0.3:
+				continue
+			var p := Vector3((float(c0.x + dx) + 0.5) * half, 0.05, (float(c0.y + dz) + 0.5) * half)
+			if not Adv3DWorld.point_walkable(terrain, p):
+				continue
+			var mi := MeshInstance3D.new()
+			mi.mesh = pm
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_color = Color(1.0, 0.95, 0.75, 0.0)
+			mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+			mi.material_override = mat
+			mi.position = p
+			root.add_child(mi)
+			var tw: Tween = create_tween()
+			tw.tween_interval(dist * 0.035)
+			tw.tween_property(mat, "albedo_color:a", 0.42, 0.18)

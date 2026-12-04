@@ -1,0 +1,203 @@
+class_name AdvIsoActor
+extends Node3D
+## AdvIsoActor.gd — Personnage du mode « Iso (bêta) » : un VRAI modèle 3D du jeu posé dans le monde.
+##
+## - héros et PNJ : les modèles riggés de assets/heroes3d/ (Hero3D.MODELS), avec leurs clips Idle / Walk ;
+## - monstres : les modèles de assets/monstres3d/ (lutin, yeti, harpie), sans squelette : le corps se balance ;
+## - repli : Zimut (assets/zimut/zimut.glb, animation Walk) si le modèle demandé manque.
+## Rendu « peint » commun aux combats et à la cinématique (shader de Cinematic3D : ombrage calculé, sans
+## lumière de scène), donc les couleurs ne dépendent pas de l'appareil. Hauteur normalisée en mètres.
+
+const ZIMUT_PATH := "res://assets/zimut/zimut.glb"
+## Shader « peint » des combats et de la cinématique (Cinematic3D.gd n'a pas de class_name).
+const CINE := preload("res://scripts/Cinematic3D.gd")
+## Monstres sans squelette par biome (le reste : lutin).
+const MOB_MODEL := {"Montagne": "Yeti", "Vents": "Harpie"}
+const MOB_PATHS := {
+	"Lutin": ["res://assets/monstres3d/lutin_mobile.glb", "res://assets/monstres3d/lutin.glb"],
+	"Yeti": ["res://assets/monstres3d/yeti_mobile.glb", "res://assets/monstres3d/yeti.glb"],
+	"Harpie": ["res://assets/monstres3d/harpie_mobile.glb", "res://assets/monstres3d/harpie.glb"],
+}
+
+static var _packed: Dictionary = {}
+
+var model_key: String = ""
+var is_static: bool = false          # modèle sans squelette (monstres)
+var height: float = 1.9
+var _inst: Node3D = null
+var _ap: AnimationPlayer = null
+var _idle: String = ""
+var _walk: String = ""
+var _playing: String = ""
+var _t: float = 0.0
+var _phase: float = 0.0
+var _moving: float = 0.0
+var _base_y: float = 0.0
+
+
+## Héros ou PNJ : clé de Hero3D.MODELS (« Sylvain », « Druide »…) ou classe interne (« Artificier »…).
+static func hero(key_or_class: String, h: float = 1.9) -> AdvIsoActor:
+	var a := AdvIsoActor.new()
+	a.height = h
+	var key: String = String(Hero3D.CLASS_MODEL.get(key_or_class, key_or_class))
+	if not a._load_hero(key):
+		a._load_zimut()
+	return a
+
+
+## Monstre d'un groupe d'Aventure (modèle choisi par biome).
+static func monster(biome: String, h: float = 1.5) -> AdvIsoActor:
+	var a := AdvIsoActor.new()
+	a.height = h
+	a._phase = randf() * TAU
+	var key: String = String(MOB_MODEL.get(biome, "Lutin"))
+	if not a._load_static_model(key):
+		a._load_zimut()
+	return a
+
+
+static func _scene(path: String) -> PackedScene:
+	if not _packed.has(path):
+		_packed[path] = load(path) as PackedScene if ResourceLoader.exists(path) else null
+	return _packed[path]
+
+
+func _load_hero(key: String) -> bool:
+	if not Hero3D.MODELS.has(key):
+		return false
+	var prof: Dictionary = Hero3D.MODELS[key]
+	var ps: PackedScene = _scene(String(prof["path"]))
+	if ps == null:
+		return false
+	model_key = key
+	_inst = ps.instantiate() as Node3D
+	add_child(_inst)
+	var pad: String = String(prof["path"]).get_basename() + "_albedo_pad.webp"
+	_apply_material(load(pad) as Texture2D if ResourceLoader.exists(pad) else null, float(prof.get("gain", 1.0)))
+	_normalize()
+	var clips: Dictionary = prof.get("clips", {})
+	_idle = String((clips.get("idle", {}) as Dictionary).get("clip", "Idle"))
+	_walk = String((clips.get("walk", {}) as Dictionary).get("clip", "Walk"))
+	var aps: Array = _inst.find_children("*", "AnimationPlayer", true, false)
+	if not aps.is_empty():
+		_ap = aps[0] as AnimationPlayer
+		for nm: String in [_idle, _walk]:
+			if _ap.has_animation(nm):
+				_ap.get_animation(nm).loop_mode = Animation.LOOP_LINEAR
+	set_moving(0.0)
+	return true
+
+
+func _load_zimut() -> void:
+	var ps: PackedScene = _scene(ZIMUT_PATH)
+	if ps == null:
+		return
+	model_key = "Zimut"
+	_inst = ps.instantiate() as Node3D
+	add_child(_inst)
+	_apply_material(null, 1.0)
+	_normalize()
+	_idle = ""
+	_walk = "Walk"
+	var aps: Array = _inst.find_children("*", "AnimationPlayer", true, false)
+	if not aps.is_empty():
+		_ap = aps[0] as AnimationPlayer
+		if _ap.has_animation(_walk):
+			_ap.get_animation(_walk).loop_mode = Animation.LOOP_LINEAR
+	set_moving(0.0)
+
+
+func _load_static_model(key: String) -> bool:
+	var paths: Array = MOB_PATHS.get(key, [])
+	var ps: PackedScene = null
+	for p: String in paths:
+		ps = _scene(p)
+		if ps != null:
+			break
+	if ps == null:
+		return false
+	model_key = key
+	is_static = true
+	_inst = ps.instantiate() as Node3D
+	add_child(_inst)
+	_apply_material(null, 1.0)
+	_normalize()
+	return true
+
+
+## Shader peint des combats (Cinematic3D.SHADER) sur toutes les surfaces ; texture « pad » si fournie.
+func _apply_material(tex: Texture2D, gain: float) -> void:
+	var mis: Array = _inst.find_children("*", "MeshInstance3D", true, false)
+	if tex == null and not mis.is_empty():
+		var src: Material = (mis[0] as MeshInstance3D).mesh.surface_get_material(0)
+		if src is BaseMaterial3D:
+			tex = (src as BaseMaterial3D).albedo_texture
+	var sh := Shader.new()
+	sh.code = CINE.SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("gain", gain)
+	mat.set_shader_parameter("tint", Vector3(1.0, 1.0, 1.0))
+	if tex != null:
+		mat.set_shader_parameter("albedo_tex", tex)
+	for mi: MeshInstance3D in mis:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for s: int in range(mi.mesh.get_surface_count()):
+			mi.set_surface_override_material(s, mat)
+
+
+## Hauteur ramenée à `height`, pieds en y = 0, centré sur l'axe.
+func _normalize() -> void:
+	var lo := Vector3(1e9, 1e9, 1e9)
+	var hi := Vector3(-1e9, -1e9, -1e9)
+	for mi: MeshInstance3D in _inst.find_children("*", "MeshInstance3D", true, false):
+		var xf: Transform3D = _inst.global_transform.affine_inverse() * mi.global_transform if mi.is_inside_tree() else _rel(mi)
+		var box: AABB = xf * mi.get_aabb()
+		lo = lo.min(box.position)
+		hi = hi.max(box.position + box.size)
+	if hi.y <= lo.y:
+		return
+	var s: float = height / (hi.y - lo.y)
+	_inst.scale = Vector3.ONE * s
+	_inst.position = Vector3(-(lo.x + hi.x) * 0.5 * s, -lo.y * s, -(lo.z + hi.z) * 0.5 * s)
+	_base_y = _inst.position.y
+
+
+## Transformation d'un nœud relativement à _inst, hors arbre de scène.
+func _rel(n: Node3D) -> Transform3D:
+	var xf: Transform3D = Transform3D.IDENTITY
+	var cur: Node = n
+	while cur != null and cur != _inst:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
+## 0 = repos, 1 = marche à pleine vitesse.
+func set_moving(amount: float) -> void:
+	_moving = amount
+	if _ap == null:
+		return
+	var want: String = _walk if amount > 0.08 or _idle == "" else _idle
+	if want != "" and _ap.has_animation(want):
+		if _playing != want:
+			_ap.play(want, 0.18)
+			_playing = want
+		if want == _walk:
+			_ap.speed_scale = clampf(0.6 + amount * 0.7, 0.6, 1.4)
+		else:
+			_ap.speed_scale = 1.0
+	if want == _walk and _idle == "" and amount <= 0.08:
+		_ap.speed_scale = 0.0          # Zimut n'a qu'une marche : figée au repos
+
+
+func _process(delta: float) -> void:
+	if not is_static or _inst == null:
+		return
+	# Monstres sans squelette : balancement (rebond, roulis) comme en combat.
+	_t += delta
+	var sp: float = 7.0 if _moving > 0.08 else 2.4
+	var bob: float = absf(sin(_t * sp + _phase)) * (0.10 if _moving > 0.08 else 0.04)
+	_inst.position.y = _base_y + bob
+	_inst.rotation.z = sin(_t * sp * 0.5 + _phase) * (0.08 if _moving > 0.08 else 0.03)

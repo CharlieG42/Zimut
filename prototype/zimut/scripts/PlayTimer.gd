@@ -84,7 +84,7 @@ func _check_scene() -> void:
 		_start("tactique")
 	elif path.ends_with("/AdventureMap.tscn") or path.ends_with("/Adventure3D.tscn"):
 		_start("adventure")
-	elif path.ends_with("/AdventureOpen3D.tscn"):
+	elif path.ends_with("/AdventureOpen3D.tscn") or path.ends_with("/AdventureIso.tscn"):
 		_start("openworld")
 	elif path.ends_with("/ConquestMap.tscn"):
 		_start("conquest")

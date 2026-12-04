@@ -479,7 +479,7 @@ func _adventure_world_back() -> bool:
 	var sv: Dictionary = GameManager.active_save
 	if sv.is_empty() or String(sv.get("campaign_mode", "")) != "adventure":
 		return false
-	if String(sv.get("adventure_view", "")) not in ["open3d", "3d"]:
+	if String(sv.get("adventure_view", "")) not in ["open3d", "3d", "iso"]:
 		return false
 	return String((sv.get("adventure", {}) as Dictionary).get("pending_challenge", "")) != ""
 
