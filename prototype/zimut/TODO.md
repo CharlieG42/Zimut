@@ -46,7 +46,8 @@ peaufinées avant d'en créer d'autres.
 - [ ] Phase de placement avant le combat (choisir sa case de départ, comme dans Wakfu).
 - [ ] Effets de sorts 3D par élément (aujourd'hui : projectile, anneaux, chiffres flottants).
 - [ ] HUD aux couleurs de la maquette (panneaux sombres bordés d'or, barre d'actions en bas, quête suivie).
-- [ ] Décor propre à chaque Nation (aujourd'hui : sprites de la Sylve partout, seules les tuiles de sol changent).
+- [x] Décor propre à chaque Nation (éléments `decor/<nation>/` redécoupés des planches, hameaux autour des lieux).
+- [ ] Plus de variantes par rôle (2ᵉ herbe, 2ᵉ arbre…) pour casser la répétition ; ponts et escaliers posés sur le relief.
 - [ ] Monstres 3D par espèce (aujourd'hui : lutin, yeti ou harpie selon le biome, quel que soit le nom du groupe).
 - [ ] Équipe visible qui suit le héros (modèles 3D des autres membres).
 - [ ] Mesure de fluidité sur téléphone (≈ 4 000 sprites de décor en 29 MultiMesh, 3 modèles 3D par groupe au plus).

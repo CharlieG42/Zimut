@@ -7,8 +7,10 @@ extends RefCounted
 ##   - sol : les tuiles isométriques 2:1 des combats (assets/sprites/tiles/<biome>_ground_XX.png), posées
 ##     à plat sur une grille 2 × 2 fois plus fine que les cases ; la caméra orthographique (lacet 45°,
 ##     tangage 30°) les fait apparaître exactement comme dans le mode Tactique ;
-##   - décor : les sprites illustrés de la Sylve (assets/sprites/decor/sylve/) en cartes verticales
-##     tournées vers la caméra (une MultiMesh par image : peu d'appels de dessin) ;
+##   - décor : les éléments illustrés de la nation du biome (assets/sprites/decor/<nation>/, mêmes noms de
+##     rôle partout : arbre, rocher, maison…) en cartes verticales tournées vers la caméra (une MultiMesh par
+##     image : peu d'appels de dessin) ; la Forêt mêle la Sylvestre aux sprites de la Sylve ; autour des
+##     lieux, les obstacles deviennent un hameau (maisons, tours, échoppes…) ;
 ##   - pourtour : une forêt dense encadre la zone et comble les vides (plus d'île qui flotte).
 ## Les personnages (héros, PNJ, monstres) sont les vrais modèles 3D : voir AdvIsoActor.
 
@@ -16,7 +18,7 @@ const CAM_YAW := PI * 0.25           # caméra placée côté +x +z, regard vers
 const SUB := 2                       # tuiles de sol par côté de case
 const RING := 8                      # épaisseur (en cases) de la forêt autour de la zone
 const TILE_INSET := 0.14             # rognage du losange : on ne garde que l'intérieur des tuiles
-const DECOR_DIR := "res://assets/sprites/decor/sylve/"
+const DECOR_ROOT := "res://assets/sprites/decor/"
 const TILE_DIR := "res://assets/sprites/tiles/"
 
 ## Biome d'Aventure -> préfixe des tuiles de sol, et tuiles de sentier.
@@ -29,20 +31,45 @@ const TILESET := {
 ## Poids des 6 variantes de tuile (la 1re, la plus neutre, domine).
 const TILE_WEIGHTS: Array[float] = [5.0, 4.0, 2.0, 2.0, 2.0, 1.0]
 
-## Familles de décor -> [image, largeur en mètres]. Le pied de l'image est posé sur le point.
+## Familles de décor de la Sylve -> [image, largeur en mètres]. Le pied de l'image est posé sur le point.
 const DECOR := {
-	"tree": [["oak1", 3.3], ["oak2", 3.1], ["oak3", 3.0]],
-	"pine": [["pine1", 2.2], ["pine2", 2.3], ["pine3", 2.4]],
-	"rock": [["rock1", 2.4], ["rock2", 2.0], ["rock3", 1.9], ["rock4", 2.0], ["rock5", 1.8]],
-	"bush": [["bush1", 2.1], ["bush_flowers", 1.6]],
-	"stump": [["stump", 1.9]],
-	"ruin": [["wall1", 2.0], ["wall2", 2.6], ["pillar2", 1.4], ["pillar1", 0.9], ["arch", 2.9], ["stairs", 2.3]],
-	"log": [["log", 2.8]],
-	"crystal": [["crystal", 1.6]],
-	"flowers": [["flower_red", 0.9], ["flower_white", 0.85], ["flower_blue", 0.9], ["flower_purple", 1.0], ["flower_yellow", 1.1], ["flower_orange", 0.75]],
-	"grass": [["grass1", 1.1], ["grass2", 1.0], ["grass3", 0.9], ["grass4", 1.1], ["grass5", 1.1], ["grass6", 0.8]],
-	"mushrooms": [["mushroom1", 1.0], ["mushroom2", 1.0], ["mushroom_big", 1.5]],
+	"tree": [["sylve/oak1", 3.3], ["sylve/oak2", 3.1], ["sylve/oak3", 3.0]],
+	"pine": [["sylve/pine1", 2.2], ["sylve/pine2", 2.3], ["sylve/pine3", 2.4]],
+	"rock": [["sylve/rock1", 2.4], ["sylve/rock2", 2.0], ["sylve/rock3", 1.9], ["sylve/rock4", 2.0], ["sylve/rock5", 1.8]],
+	"bush": [["sylve/bush1", 2.1], ["sylve/bush_flowers", 1.6]],
+	"stump": [["sylve/stump", 1.9]],
+	"ruin": [["sylve/wall1", 2.0], ["sylve/wall2", 2.6], ["sylve/pillar2", 1.4], ["sylve/pillar1", 0.9], ["sylve/arch", 2.9], ["sylve/stairs", 2.3]],
+	"log": [["sylve/log", 2.8]],
+	"crystal": [["sylve/crystal", 1.6]],
+	"flowers": [["sylve/flower_red", 0.9], ["sylve/flower_white", 0.85], ["sylve/flower_blue", 0.9], ["sylve/flower_purple", 1.0], ["sylve/flower_yellow", 1.1], ["sylve/flower_orange", 0.75]],
+	"grass": [["sylve/grass1", 1.1], ["sylve/grass2", 1.0], ["sylve/grass3", 0.9], ["sylve/grass4", 1.1], ["sylve/grass5", 1.1], ["sylve/grass6", 0.8]],
+	"mushrooms": [["sylve/mushroom1", 1.0], ["sylve/mushroom2", 1.0], ["sylve/mushroom_big", 1.5]],
 }
+## Biome d'Aventure -> dossier des éléments de sa nation (assets/sprites/decor/<dossier>/).
+const NATION_DIR := {
+	"Forêt": "sylvestre", "Brasier": "brasier", "Brumes": "brumes", "Montagne": "cimes", "Vents": "vents",
+	"Ombres": "ombres", "Désert": "sables", "Marées": "marees", "Cristaux": "cristaux", "Rouages": "rouages",
+}
+## Rôle d'un élément de nation -> largeur en mètres (une case = 3 m).
+const ROLE_WIDTH := {
+	"arbre": 3.2, "arbre_2": 3.0, "rocher": 2.3, "rocher_2": 2.1, "buisson": 1.9, "herbe": 1.0, "fleur": 0.8,
+	"champignons": 1.25, "cristaux": 1.7, "eclat": 0.9, "tronc": 2.5, "souche": 2.3, "maison": 3.6, "tour": 2.5,
+	"tour_2": 2.7, "dome": 3.2, "forge": 3.1, "mausolee": 3.0, "echoppe": 3.0, "puits": 2.0, "fontaine": 2.7,
+	"statue": 1.6, "statue_2": 1.6, "lanterne": 0.85, "banniere": 1.0, "borne": 1.0, "pont": 3.0, "escalier": 2.3,
+	"grotte": 3.2, "portail": 2.6, "arche": 2.6, "chariot": 2.2,
+}
+## Familles de décor -> rôles de la nation (un rôle répété pèse davantage ; ceux qui manquent sont ignorés).
+const NATION_FAMILY := {
+	"tree": ["arbre", "arbre", "arbre_2"], "pine": ["arbre", "arbre_2"], "rock": ["rocher", "rocher", "rocher_2"],
+	"bush": ["buisson"], "stump": ["tronc", "rocher"], "ruin": ["arche", "borne", "escalier", "statue", "rocher_2"],
+	"log": ["tronc"], "crystal": ["cristaux", "eclat"], "flowers": ["fleur"], "grass": ["herbe"],
+	"mushrooms": ["champignons"],
+	"building": ["maison", "tour", "dome", "forge", "maison", "echoppe", "tour_2", "mausolee", "souche", "puits", "fontaine", "grotte"],
+	"prop": ["lanterne", "banniere", "chariot", "statue", "statue_2", "borne"],
+}
+## Autour d'un lieu (case d'intérêt), les obstacles à cette distance (en cases) deviennent des bâtisses.
+const HAMLET_RADIUS := 3
+const HAMLET_MAX := 4
 ## Clés d'obstacles d'AdventureTerrain (deux jeux selon le réglage « iso » de la Sylve) -> famille de décor.
 const OBSTACLE_FAMILY := {
 	"tree": "tree", "big_tree": "tree", "pine": "pine", "rock": "rock", "rock_snow": "rock", "hedge": "bush",
@@ -86,6 +113,7 @@ void fragment() {
 """
 
 static var _tex_cache: Dictionary = {}
+static var _choice_cache: Dictionary = {}
 ## Matériaux de décor de la zone en cours (mis à jour chaque image par set_focus).
 static var decor_materials: Array[ShaderMaterial] = []
 static var _decor_shader: Shader = null
@@ -556,12 +584,38 @@ static func _image(path: String) -> Image:
 #  Décor : sprites illustrés en cartes verticales (MultiMesh par image)
 # ═══════════════════════════════════════════════════════════════════════
 
+## Chemin d'un sprite de décor : « dossier/rôle » (ex. « brasier/arbre »), ou un nom seul = la Sylve.
+static func decor_path(name: String) -> String:
+	return DECOR_ROOT + (name if name.contains("/") else "sylve/" + name) + ".png"
+
+
+## Images possibles d'une famille de décor dans un biome : [[image, largeur], …]. Éléments de la nation du
+## biome (la Forêt y ajoute la Sylve) ; repli sur la Sylve s'il n'y a rien.
+static func decor_choices(biome: String, fam: String) -> Array:
+	var key: String = biome + "|" + fam
+	if _choice_cache.has(key):
+		return _choice_cache[key]
+	var out: Array = []
+	var nat: String = String(NATION_DIR.get(biome, ""))
+	if nat != "":
+		for role: String in (NATION_FAMILY.get(fam, []) as Array):
+			var name: String = nat + "/" + role
+			if ResourceLoader.exists(decor_path(name)):
+				out.append([name, float(ROLE_WIDTH.get(role, 2.0))])
+	if biome == "Forêt" or nat == "" or out.is_empty():
+		out.append_array(DECOR.get(fam, []) as Array)
+	if out.is_empty():
+		out = DECOR["grass"]
+	_choice_cache[key] = out
+	return out
+
+
 ## Texture d'un sprite de décor, avec mipmaps (sinon scintillement une fois réduit par la caméra).
 static func decor_texture(name: String) -> Texture2D:
 	var key: String = "decor:" + name
 	if _tex_cache.has(key):
 		return _tex_cache[key]
-	var img: Image = _image(DECOR_DIR + name + ".png")
+	var img: Image = _image(decor_path(name))
 	var tex: Texture2D = null
 	if img != null:
 		img.generate_mipmaps()
@@ -584,6 +638,7 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 	for g: Vector2i in (t["gates"] as Array):
 		keep_clear[g] = true
 	keep_clear[t["start"]] = true
+	var hamlet: Dictionary = hamlet_cells(t)
 	var cs: float = Adv3DWorld.CELL
 	for cy: int in range(-RING, size.y + RING):
 		for cx: int in range(-RING, size.x + RING):
@@ -597,7 +652,7 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 					out.append([fam, ctr.x + j.x, ctr.y + j.y, rng.randf_range(0.9, 1.15)])
 				continue
 			if obstacles.has(c):
-				var fam2: String = String(OBSTACLE_FAMILY.get(String(obstacles[c]), "tree"))
+				var fam2: String = String(hamlet.get(c, OBSTACLE_FAMILY.get(String(obstacles[c]), "tree")))
 				out.append([fam2, ctr.x + rng.randf_range(-0.25, 0.25), ctr.y + rng.randf_range(-0.25, 0.25), rng.randf_range(0.92, 1.08)])
 				# Les obstacles se garnissent d'un buisson ou d'une touffe à leur pied.
 				if rng.randf() < 0.45:
@@ -624,6 +679,32 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 	return out
 
 
+## Hameaux : autour de chaque lieu, quelques obstacles proches deviennent des bâtisses (les plus proches
+## d'abord), plus un accessoire (lanterne, bannière…) ; ils restent des obstacles (passage, combat inchangés).
+## Valeur : « famille#rang » — le rang fait se suivre des bâtisses différentes dans un même hameau.
+static func hamlet_cells(t: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	if not NATION_DIR.has(String(t["biome"])):
+		return out
+	var obstacles: Dictionary = t["obstacles"]
+	var pois: Array = t["pois"]
+	for pi: int in range(pois.size()):
+		var p: Vector2i = pois[pi]
+		var near: Array = []
+		for dy: int in range(-HAMLET_RADIUS, HAMLET_RADIUS + 1):
+			for dx: int in range(-HAMLET_RADIUS, HAMLET_RADIUS + 1):
+				var c := p + Vector2i(dx, dy)
+				# pas de bâtisse juste devant le lieu (côté caméra, +x +z) : elle cacherait son marqueur
+				if dx + dy >= 1 and absi(dx) + absi(dy) <= 2:
+					continue
+				if obstacles.has(c) and not out.has(c):
+					near.append([absi(dx) + absi(dy), c])
+		near.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]) or (int(a[0]) == int(b[0]) and (a[1] as Vector2i) < (b[1] as Vector2i)))
+		for i: int in range(mini(near.size(), HAMLET_MAX + 1)):
+			out[near[i][1]] = "%s#%d" % ["prop" if i == HAMLET_MAX else "building", pi * 5 + i]
+	return out
+
+
 static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Decor"
@@ -632,8 +713,12 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 	var shadows: Array = []
 	for e: Array in decor_list(t, rng):
 		var fam: String = String(e[0])
-		var choices: Array = DECOR.get(fam, DECOR["grass"])
-		var pick: Array = choices[rng.randi_range(0, choices.size() - 1)]
+		var rank: int = -1
+		if fam.contains("#"):
+			rank = int(fam.get_slice("#", 1))
+			fam = fam.get_slice("#", 0)
+		var choices: Array = decor_choices(String(t["biome"]), fam)
+		var pick: Array = choices[rank % choices.size() if rank >= 0 else rng.randi_range(0, choices.size() - 1)]
 		var tex: Texture2D = decor_texture(String(pick[0]))
 		if tex == null:
 			continue
@@ -659,7 +744,9 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 		mat.shader = _decor_shader
 		mat.set_shader_parameter("tex", decor_texture(key2))
 		# les petites plantes ne masquent personne : pas d'ajourage
-		mat.set_shader_parameter("fade_radius", 1.2 if not (key2.begins_with("grass") or key2.begins_with("flower")) else 0.0)
+		var leaf: String = key2.get_file()
+		var small: bool = leaf.begins_with("grass") or leaf.begins_with("flower") or leaf in ["herbe", "fleur"]
+		mat.set_shader_parameter("fade_radius", 0.0 if small else 1.2)
 		decor_materials.append(mat)
 		quad.material = mat
 		var mm := MultiMesh.new()
@@ -669,7 +756,7 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 		for i: int in range(list.size()):
 			mm.set_instance_transform(i, list[i])
 		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "D_" + key2
+		mmi.name = "D_" + key2.replace("/", "_")
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mmi)
