@@ -53,6 +53,8 @@ func _ready() -> void:
 	_build_hud()
 	_spawn_static_markers()
 	_spawn_npc()
+	if BoardArt.is_painted(zone_id):
+		_fit_mobs_to_board()
 	manager.ensure_mobs()
 	_sync_mobs(true)
 	var p0 := Vector2(explorer.position.x, explorer.position.z)
@@ -77,7 +79,7 @@ func _ready() -> void:
 # ═══════════════════════════════════════════════════════════════════════
 
 func _build_environment() -> void:
-	AdvIsoWorld.make_environment(self)
+	AdvIsoWorld.make_environment(self, AdvIsoWorld.background_for(zone_id))
 
 
 func _build_explorer() -> void:
@@ -249,6 +251,102 @@ static func _ring_texture() -> Texture2D:
 
 
 # ═══════════════════════════════════════════════════════════════════════
+#  Île peinte : lieux discrets (le bâtiment est déjà dans l'illustration), monstres recalés
+# ═══════════════════════════════════════════════════════════════════════
+
+const POI_COLORS := {"combat": Color(1.0, 0.55, 0.45), "dungeon": Color(1.0, 0.42, 0.85), "chest": Color(1.0, 0.85, 0.40),
+	"camp": Color(1.0, 0.70, 0.35), "reveal": Color(0.55, 0.85, 1.0), "puzzle": Color(0.75, 0.65, 1.0), "exit": Color(0.55, 1.0, 0.60)}
+
+
+func _spawn_static_markers() -> void:
+	super._spawn_static_markers()
+	if BoardArt.is_painted(zone_id):
+		terrain["solids"] = []          # les bâtiments peints bloquent déjà par le masque de marche
+
+
+func _make_poi_node(key: String, poi: Dictionary) -> void:
+	if not BoardArt.is_painted(zone_id):
+		super._make_poi_node(key, poi)
+		return
+	if _poi_nodes.has(key) and is_instance_valid(_poi_nodes[key]):
+		(_poi_nodes[key] as Node3D).queue_free()
+	var kind: String = "dungeon" if Dungeons.is_dungeon(poi) else String(poi.get("kind", ""))
+	var done: bool = ProgressionManager.adventure_poi_completed(manager.state, key) and kind != "dungeon"
+	var col: Color = POI_COLORS.get(kind, Color(1, 1, 1))
+	if done:
+		col = col.lerp(Color(0.6, 0.6, 0.6), 0.6)
+	var node := Node3D.new()
+	var ring := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(2.2, 2.2)
+	ring.mesh = pm
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.albedo_texture = _ring_texture()
+	rm.albedo_color = Color(col.r, col.g, col.b, 0.85)
+	rm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	ring.material_override = rm
+	ring.rotation.y = AdvIsoWorld.CAM_YAW
+	ring.position.y = 0.04
+	node.add_child(ring)
+	var lbl := Label3D.new()
+	var sub: String = ""
+	if kind == "dungeon":
+		sub = "\n" + String(_dungeon_info(poi)["short"])
+	elif poi.has("level") and kind != "exit":
+		sub = "\nniv. %d" % int(poi["level"])
+	lbl.text = String(poi.get("name", "Lieu")) + sub
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.fixed_size = true
+	lbl.pixel_size = 0.0012
+	lbl.font_size = 28
+	lbl.outline_size = 10
+	lbl.modulate = col
+	lbl.outline_modulate = Color(0.05, 0.02, 0.06, 0.95)
+	lbl.position = Vector3(0.0, 1.6, 0.0)
+	node.add_child(lbl)
+	node.position = Adv3DWorld.cell_center(AdventureTerrain.parse(key))
+	world_root.add_child(node)
+	_poi_nodes[key] = node
+
+
+## Les groupes déjà placés par une autre vue (carte générée) peuvent tomber hors de l'île peinte :
+## on les repose sur une case jouable, loin du départ.
+func _fit_mobs_to_board() -> void:
+	var adv: Dictionary = manager.state
+	var free: Array[Vector2i] = []
+	var sz: Vector2i = terrain["size"]
+	var st: Vector2i = terrain["start"]
+	for y: int in range(sz.y):
+		for x: int in range(sz.x):
+			var c := Vector2i(x, y)
+			if AdventureTerrain.walkable(zone_id, c) and Vector2(c - st).length() > 3.0:
+				free.append(c)
+	if free.is_empty():
+		return
+	var changed: bool = false
+	var used: Dictionary = {}
+	for g: Dictionary in AdventureMobs.groups(adv, zone_id):
+		var p: Vector2i = AdventureMobs.pos_of(g)
+		if AdventureTerrain.walkable(zone_id, p) and not used.has(p):
+			used[p] = true
+			continue
+		var pick: Vector2i = free[_rng.randi_range(0, free.size() - 1)]
+		for i: int in range(20):
+			if not used.has(pick):
+				break
+			pick = free[_rng.randi_range(0, free.size() - 1)]
+		g["x"] = pick.x
+		g["y"] = pick.y
+		used[pick] = true
+		changed = true
+	if changed:
+		manager.persist()
+
+
+# ═══════════════════════════════════════════════════════════════════════
 #  Monstres et PNJ : vrais modèles 3D
 # ═══════════════════════════════════════════════════════════════════════
 
@@ -379,7 +477,7 @@ func _start_mob_combat(g: Dictionary) -> void:
 	(explorer as AdvIsoExplorer).stop()
 	explorer.frozen = true
 	var mob_pos: Vector3 = Adv3DWorld.cell_center(AdventureMobs.pos_of(g))
-	_light_arena((explorer.position + mob_pos) * 0.5)
+	_light_arena(IsoCombat.best_center(terrain, (explorer.position + mob_pos) * 0.5))
 	get_tree().create_timer(ARENA_TIME).timeout.connect(_go_combat.bind(g))
 
 
@@ -394,7 +492,7 @@ func _go_combat(g: Dictionary) -> void:
 	GameManager.fight_biome = manager.zone_biome()
 	GameManager.set_custom_team(team_data)
 	var mob_pos: Vector3 = Adv3DWorld.cell_center(AdventureMobs.pos_of(g))
-	IsoCombat.pending = {"zone_id": zone_id, "center": (explorer.position + mob_pos) * 0.5,
+	IsoCombat.pending = {"zone_id": zone_id, "center": IsoCombat.best_center(terrain, (explorer.position + mob_pos) * 0.5),
 		"player": explorer.position, "mob": mob_pos}
 	_leave_to("res://scenes/IsoCombat.tscn")
 

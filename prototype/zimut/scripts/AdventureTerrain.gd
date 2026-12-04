@@ -273,6 +273,8 @@ static func _board_terrain(zone_id: String) -> Dictionary:
 	var out: Dictionary = {"size": sz, "start": BoardArt.start(zone_id), "biome": String(meta.get("biome", "Forêt")),
 		"obstacles": obstacles, "paths": paths, "decor": decor, "pois": pois, "gates": [] as Array[Vector2i],
 		"cell_biome": {}, "voids": BoardArt.voids(zone_id), "heights": heights}
+	if bool(BoardArt.raw(zone_id).get("painted", false)):
+		out["fine_walk"] = BoardArt.fine_walk(zone_id)      # île peinte (vue Iso) : marche au pixel près
 	_cache[key] = out
 	return out
 

@@ -89,3 +89,33 @@ xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibilit
   dessin, 1 à 3 modèles par groupe de monstres (versions « mobile » des monstres).
 
 Chantiers suivants : `TODO.md`, section « Vue Iso (bêta) ».
+
+## Îles peintes à la main (prototype : Terres de Cendre)
+
+Une Nation peut remplacer sa carte générée par **une île peinte** (illustration isométrique), seulement dans la
+vue Iso (`BoardArt.PAINTED_BOARDS`, planche `data/boards/<zone>_peint.json`). Première île : les Terres de Cendre,
+d'après `prompts_sprites/biome_cendres.png`.
+
+- **Sol** : l'illustration détourée (fond blanc transparent), reprojetée sur le sol. La caméra prend l'inclinaison
+  de l'illustration (36,87° ici) : vue de la caméra, l'image est exactement celle qui a été peinte, falaises comprises.
+- **Passer derrière les bâtiments et les arbres** : chaque élément haut est un calque détouré posé debout à son pied ;
+  la profondeur décide qui est devant. Un élément qui cache un personnage s'ajoure.
+- **Marche** : masque fin (4 points par mètre) — contour du plateau, eau, emprise au sol de chaque élément ;
+  cases de 3 m pour la logique d'Aventure (monstres, lieux, chemins).
+- **Lieux** : posés devant les bâtiments peints (forge, dôme, grottes, portail, arche, église…), sans bâtiment 3D.
+- **Combat sur la carte** conservé : le plateau 10 × 10 se découpe dans la peinture, à l'endroit le plus dégagé
+  autour de la rencontre (`IsoCombat.best_center`) ; les combattants passent derrière les maisons comme en exploration.
+
+### Fabriquer une île
+
+```bash
+python3 tools/painted_biome.py tools/painted/brasier_cendres.json --preview /tmp/apercu.png
+```
+
+Le fichier de description donne l'échelle, l'inclinaison, le contour du plateau, les zones d'eau, chaque élément
+(cadre, pied, largeur d'emprise), le départ et les lieux. L'outil produit `assets/boards/<dossier>/` (sol, calques,
+masque de marche) et la planche. Prototype : les calques sont détourés automatiquement (GrabCut) dans l'illustration
+complète ; avec un **sol seul** et des **éléments séparés** (même angle, même échelle), il suffira de remplacer le
+découpage par ces images.
+
+Tests : `tests/test_iso_peint.gd` ; captures : `tests/shot_iso_peint.gd -- <dossier> [combat]`.
