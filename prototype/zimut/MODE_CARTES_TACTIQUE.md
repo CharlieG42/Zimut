@@ -349,12 +349,44 @@ Mesures par simulations IA/IA (80 parties par adversaire, deux côtés) :
 - Test : `tests/test_jcc_chapitres.gd`.
 
 ## 25. Atelier de fusion (niveaux de cartes)
-- Une carte possédée a un niveau 1 à 5 (★). Clé de collection : `id` (niveau 1) ou `id@n` (niveau n) ; les decks peuvent contenir ces clés.
-- **Fusion** : 2 exemplaires du même niveau → 1 exemplaire de niveau +1 (`JccCollection.fuse`). Les decks sont réparés (la carte fusionnée remplace une carte retirée, une seule fois).
-- **Bonus** (`JccCards._leveled`) : créatures +1 ATQ / +1 PV par niveau ; sorts +1 à l'effet par niveau ; coût −1 au niveau 3, −1 de plus au niveau 5 (plancher 1).
-- UI : bouton « ⚗ Atelier de fusion » dans le hub (`CardFusionUI`), aperçu avant → après ; étoiles sur les cartes, ★n dans la liste du deck.
-- Prévu ensuite : fortification (autres caractéristiques), butin de cartes, choix du héros.
+- Une carte possédée a un niveau 1 à 5 (★). Clé de collection : `id[@niveau[.chemins]][~fortifications]`.
+- **Fusion** : 2 exemplaires identiques du même niveau, non fortifiés → 1 exemplaire de niveau +1 (`JccCollection.fuse(save, key, chemin)`). Si les deux exemplaires ont suivi des chemins différents, celui de la carte sélectionnée est conservé. Les decks sont réparés (la nouvelle carte remplace une carte retirée, une seule fois).
+- **Bonus de niveau** (`JccCards._leveled`) : créatures +1 ATQ / +1 PV par niveau ; sorts +1 à l'effet par niveau.
+
+### Évolutions (niveaux 3 et 5)
+Le « coût −1 » automatique est devenu un choix entre deux chemins :
+
+| Niveau atteint | Chemin a | Chemin b (créature) | Chemin b (sort) |
+|---|---|---|---|
+| 3 | **Élan** : coût −1 | **Vigueur** : +1 ATQ de plus | **Puissance** : effet +1 de plus, ou **Écho** : pioche 1 (invocation, étourdissement) |
+| 5 | **Élan** : coût −1 | **Apothéose** : mot-clé de la nation et +1 PV (+1 ATQ / +2 PV si la carte l'a déjà) | idem niveau 3 |
+
+- Mot-clé d'Apothéose : Sylvestre Régénération · Brasier, Cimes, Rouages Perforation · Cristaux, Vents, Ombres Initiative · Marées et sans nation Provocation · Brumes, Sables Vol.
+- Le coût ne descend jamais sous 1 ; quand « Élan » n'apporterait rien, l'atelier le grise.
+- Clé : une lettre par palier (`c_tank@3.b`, `c_tank@5.ab`) ; tout « a » est omis. **Les cartes fusionnées avant cette version sont donc en chemin a et ne changent pas.**
+
+### Coût : or et essences de nation
+- Fusionner une carte de niveau n coûte **40 × n or** et **n essences** de sa nation. Les sorts et cartes sans nation prennent des essences au choix (dans la plus grosse réserve). Du niveau 1 au niveau 5 (16 exemplaires) : 1 040 or et 26 essences.
+- **Essences** : une victoire en duel (hors puzzle) en donne 3 tirées parmi les nations des créatures de votre deck et 1 parmi celles du deck adverse (+1 sur un boss). Rien en cas de défaite. Stock offert : 2 par nation (collections neuves ou existantes).
+
+### Synergies de deck
+Les créatures **fusionnées (★2+)** d'une même nation dans un deck activent un bonus de début de duel : palier 1 à 3 créatures, palier 2 à 6 (qui remplace le 1). Plusieurs nations peuvent être actives. Les bonus de créatures ne touchent que les créatures fusionnées de la nation. Affichées en tête du constructeur de deck.
+
+| Nation | Palier 1 (3 créatures) | Palier 2 (6 créatures) |
+|---|---|---|
+| Sylvestre | créatures fusionnées : +1 PV | créatures fusionnées : +1 PV ; votre héros +3 PV |
+| Brasier | héros adverse −2 PV | créatures fusionnées : +1 ATQ ; héros adverse −3 PV |
+| Cristaux | votre héros +2 PV | votre héros +3 PV ; +1 carte au départ |
+| Marées | votre héros +3 PV | votre héros +6 PV |
+| Brumes | créatures fusionnées : +1 PV | créatures fusionnées : +1 PV, Vol |
+| Cimes | créatures fusionnées : +1 PV | créatures fusionnées : +2 PV |
+| Sables | votre héros +2 PV | créatures fusionnées : +1 PV ; votre héros +4 PV |
+| Vents | créatures fusionnées : +1 PM ; votre héros +2 PV | créatures fusionnées : +1 ATQ, +1 PM ; votre héros +3 PV |
+| Ombres | héros adverse −2 PV | héros adverse −3 PV |
+| Rouages | votre héros +2 PV | créatures fusionnées : +1 PV ; +1 carte au départ |
+
 - Test : `tests/test_jcc_fusion.gd`.
+
 ## 24. Camp adverse en pleine largeur
 - Le héros adverse est désormais un **personnage posé au centre du bord haut**, devant la porte d'un **rempart sur toute la largeur** (palissade teintée par biome, bannières et torches à la couleur du camp). C'est lui qu'on touche pour le cibler ; il brille et pulse quand il est une cible valide. Sa pastille de PV est à sa gauche.
 - Le haut-gauche ne garde qu'une **pastille d'infos non cliquable** (nom, main, pioche, mana, badge BOSS).
@@ -372,10 +404,36 @@ Mesures par simulations IA/IA (80 parties par adversaire, deux côtés) :
 - La carte obtenue s'affiche dans la fenêtre de résultat (puce « 🃏 Carte : … »). Test : `tests/test_jcc_butin.gd`.
 
 ## 29. Fortification
-- Dans l'atelier (« Fusion & fortification »), une **créature** possédée (quel que soit son niveau) peut être fortifiée contre de l'or : +1 PA, +1 PM, +1 PO, ou un mot-clé (Provocation, Initiative, Régénération, Perforation, Vol). 2 fortifications maximum par carte, jamais deux fois la même, ni un mot-clé que la carte a déjà.
-- Coût : 150 × (fortifications déjà posées + 1) + 50 × (niveau − 1) or ; consomme un exemplaire de la carte, qui devient une version fortifiée.
-- Clé de collection : `id[@niveau][~codes]` (ex. `c_tank@3~AM`, codes triés : A=PA, M=PM, O=PO, P=provocation, I=initiative, R=régénération, F=perforation, V=vol). Une carte fortifiée ne peut plus être fusionnée.
-- Les decks qui perdent l'exemplaire reçoivent la version fortifiée (une fois). Les sorts ne sont pas fortifiables. Test : `tests/test_jcc_fusion.gd`.
+- Dans l'atelier, une **créature** possédée (quel que soit son niveau) peut être fortifiée contre de l'or. **Chaque option a un gain et une contrepartie.** Les 2 premières se choisissent parmi les 3 options de sa nation, la 3ᵉ est l'**apogée** de la nation.
+- Coût : **150, 300 puis 800 or**, + 50 × (niveau − 1). Consomme l'exemplaire, qui devient une version fortifiée (non fusionnable).
+- Si la carte ne peut pas payer la contrepartie (la stat tomberait sous 1), elle paie **+1 mana** à la place. L'atelier affiche la contrepartie réelle.
+- Jamais deux fois la même option, ni un mot-clé que la carte a déjà (sauf à l'apogée, dont le reste du bonus s'applique).
+
+| Nation | Options (1re et 2e) | Apogée (3e) |
+|---|---|---|
+| Sylvestre | **Sève** : Régénération / −1 ATQ · **Rempart** : Provocation, +1 PV / −1 ATQ · **Carapace** : +2 PV / −1 PM | **Cœur de l'Ancien** : Régénération, +2 PV / +1 mana |
+| Brasier | **Tranchant** : +2 ATQ / −1 PM · **Percée** : Perforation, +1 ATQ / −1 PM · **Longue-vue** : +1 PO, +1 PV / −1 ATQ | **Fureur ardente** : +3 ATQ, +2 PV / −1 PM |
+| Cristaux | **Réflexes** : Initiative, +1 ATQ, +1 PV / −1 PM · **Longue-vue** : +1 PO, +1 PV / −1 ATQ · **Célérité** : +1 PA / −1 PV | **Facette parfaite** : +1 PO, +2 ATQ, +2 PV / +1 mana |
+| Marées | **Rempart** : Provocation, +1 PV / −1 ATQ · **Carapace** : +2 PV / −1 PM · **Sève** : Régénération / −1 ATQ | **Maître des flots** : Provocation, +6 PV / −1 ATQ |
+| Brumes | **Siphon** : Vol / −1 PV · **Foulée** : +1 PM / −1 ATQ · **Réflexes** : Initiative, +1 ATQ, +1 PV / −1 PM | **Étreinte des brumes** : Vol, +2 ATQ, +4 PV / +1 mana |
+| Cimes | **Carapace** : +2 PV / −1 PM · **Rempart** : Provocation, +1 PV / −1 ATQ · **Percée** : Perforation, +1 ATQ / −1 PM | **Colosse** : Perforation, +6 PV / −1 PM |
+| Sables | **Siphon** : Vol / −1 PV · **Carapace** : +2 PV / −1 PM · **Longue-vue** : +1 PO, +1 PV / −1 ATQ | **Mirage** : Vol, +1 PM, +2 PV / −1 ATQ |
+| Vents | **Foulée** : +1 PM / −1 ATQ · **Réflexes** : Initiative, +1 ATQ, +1 PV / −1 PM · **Célérité** : +1 PA / −1 PV | **Tempête** : +1 PA, +1 PM, +2 ATQ / −1 PV |
+| Ombres | **Tranchant** : +2 ATQ / −1 PM · **Réflexes** : Initiative, +1 ATQ, +1 PV / −1 PM · **Siphon** : Vol / −1 PV | **Lame noire** : Initiative, +3 ATQ, +2 PV / −1 PM |
+| Rouages | **Célérité** : +1 PA / −1 PV · **Percée** : Perforation, +1 ATQ / −1 PM · **Carapace** : +2 PV / −1 PM | **Surchauffe** : Perforation, +1 PA, +2 ATQ, +1 PV / +1 mana |
+| Sans nation | **Célérité** : +1 PA / −1 PV · **Carapace** : +2 PV / −1 PM · **Tranchant** : +2 ATQ / −1 PM | **Prouesse** : +2 ATQ, +1 PV / +1 mana |
+
+- Codes : minuscules (options), chiffres et `x` (apogées), triés dans la clé (`c_druide~1rs`). **Les anciens codes majuscules** (`A M O P I R F V`, sans contrepartie) ne sont plus proposés mais restent actifs sur les cartes déjà fortifiées, qui peuvent recevoir une 3ᵉ fortification (l'apogée).
+- Test : `tests/test_jcc_fusion.gd`.
+
+### Équilibrage des §25 et §29 (simulation)
+Outil : `tools/sim_jcc_evolutions.gd` (`-- synergie|evolution|fort [graines]`), IA contre IA, 14 adversaires, dans les deux ordres de jeu, graines appariées, 8 graines (224 parties par configuration). L'écart est en points de victoire.
+
+- **Évolutions** (deck de départ, 37,5 % au niveau 1) : chemin b − chemin a = créatures niv. 3 −4,9 ; créatures niv. 5 +3,1 ; sorts niv. 3 et 5 +3,6.
+- **Synergies** (face au même deck sans synergie) : palier 1 de +1 à +5 ; palier 2 de 0 à +12,5.
+- **Fortifications** (4 exemplaires de la créature dans le deck, jusqu'à 3 créatures par nation) : options ordinaires de −5 à +9 ; apogées (face aux 2 premières seules) de +5 à +15.
+- **Limites** : bruit d'environ ±5 points ; les mesures sans nation donnent un ordre de grandeur. L'IA exploite mal la portée, les PA et les PM, donc la valeur en main humaine peut différer. Les niveaux 3 et 5 sur tout un deck saturent le taux de victoire (79 à 100 %) : les adversaires ne montent pas de niveau, ce qui existait déjà avant ce lot.
+
 ## 28. Équilibrage des héros et des classes
 Simulation IA (même deck, 14 adversaires × 12 graines) : avant, les héros allaient de 52 % à 78 % de victoires. Après réglage : classes 61–69 %, boss/légendaires ≈ 70 % (légèrement au-dessus, comme leur rareté).
 - Pouvoirs : Frappe sournoise (assassin) 5 → 4 ; Bombe (artificier) 4 → 3 ; Appel de la meute (invocateur) → « Appel des morts » (Squelette au lieu du Loup spectral).

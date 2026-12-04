@@ -71,6 +71,7 @@ const HERO_BONUS := {
 }
 
 var hero_ids: Array = ["", ""]   # carte-héros choisie par camp (bonus)
+var synergies_enabled: bool = true   # coupé seulement par la simulation d'équilibrage
 
 var sides: Array = []
 var current: int = 0
@@ -113,6 +114,9 @@ func setup(deck0: Array, deck1: Array, seed_value: int = 0, powers: Array = [], 
 	_turns_started = [0, 0]
 	for hs: int in 2:
 		_apply_hero_start(hs)
+	if synergies_enabled:
+		_apply_synergies(0, deck0)
+		_apply_synergies(1, deck1)
 	terrain = _gen_terrain()
 	var tnames: Array = []
 	for i in LANES:
@@ -121,6 +125,29 @@ func setup(deck0: Array, deck1: Array, seed_value: int = 0, powers: Array = [], 
 	if not tnames.is_empty():
 		log.append("Terrain : " + ", ".join(PackedStringArray(tnames)))
 	start_turn(0)
+
+
+## Synergies de deck (créatures fusionnées d'une même nation), appliquées une fois au début du duel.
+func _apply_synergies(s: int, deck_ids: Array) -> void:
+	for syn: Variant in JccCards.synergies(deck_ids):
+		var b: Dictionary = (syn as Dictionary)["bonus"]
+		for zone: String in ["deck", "hand"]:
+			for c: Variant in sides[s][zone]:
+				var cr: Dictionary = c
+				if int(cr.get("lvl", 1)) < 2 or String(cr["type"]) != "Creature" or String(cr["nation"]) != String((syn as Dictionary)["nation"]):
+					continue
+				cr["atk"] = int(cr["atk"]) + int(b.get("atk", 0))
+				cr["hp"] = int(cr["hp"]) + int(b.get("hp", 0))
+				cr["max_hp"] = int(cr["max_hp"]) + int(b.get("hp", 0))
+				cr["max_pm"] = int(cr["max_pm"]) + int(b.get("pm", 0))
+				cr["pm"] = int(cr["max_pm"])
+				if b.has("kw") and not has_kw(cr, String(b["kw"])):
+					(cr["keywords"] as Array).append(String(b["kw"]))
+		sides[s]["hero_hp"] = int(sides[s]["hero_hp"]) + int(b.get("hero", 0))
+		sides[other(s)]["hero_hp"] = int(sides[other(s)]["hero_hp"]) - int(b.get("foe", 0))
+		for i: int in int(b.get("draw", 0)):
+			_draw_card(s, false)
+		log.append("Synergie %s : %s" % [("alliée" if s == 0 else "adverse"), JccCards.synergy_text(syn)])
 
 
 ## Bonus de début de duel du héros (Commun/Rare).
@@ -571,6 +598,8 @@ func play_card(s: int, hand_idx: int, target: Dictionary = {}) -> bool:
 	log.append("%s joue %s" % [_nm(s), c["name"]])
 	_apply(s, String(c["effet"]), String(c["valeur"]), int(c["duree"]), target)
 	(sd["fosse"] as Array).append(c)
+	if int(c.get("draw", 0)) > 0 and not is_over():
+		draw(s, int(c["draw"]))   # évolution « Écho »
 	return true
 
 
