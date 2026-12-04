@@ -55,27 +55,33 @@ const GROUND_FAMILY := {"flowers": "flowers", "grass": "grass", "mushrooms": "mu
 const DECOR_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_prepass_alpha;
-uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 focus[8];                          // positions (monde) des personnages à dégager
 uniform int focus_count = 0;
 uniform float fade_radius = 1.2;                // rayon (m, plan de l'écran) de la zone ajourée
+const float BAYER[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 void fragment() {
-	vec4 c = texture(tex, UV);
-	if (c.a < 0.45) { discard; }
-	bool hide = false;
+	// léger biais de mipmap : sprites plus nets une fois réduits par la caméra
+	vec4 c = texture(tex, UV, -0.7);
+	float fade = 0.0;
 	for (int i = 0; i < 8; i++) {
 		if (i >= focus_count) { break; }
 		vec3 fv = (VIEW_MATRIX * vec4(focus[i] + vec3(0.0, 1.0, 0.0), 1.0)).xyz;
 		vec2 dd = VERTEX.xy - fv.xy;
 		dd.y *= 0.75;
-		if (VERTEX.z > fv.z + 1.0 && length(dd) < fade_radius) { hide = true; }
+		if (fade_radius > 0.0 && VERTEX.z > fv.z + 1.0) {
+			fade = max(fade, 1.0 - smoothstep(fade_radius * 0.55, fade_radius, length(dd)));
+		}
 	}
-	if (hide) {
-		ivec2 p = ivec2(FRAGCOORD.xy) % 2;
-		if (p.x + p.y != 1) { discard; }
-		c.rgb = mix(c.rgb, vec3(0.75, 0.85, 0.70), 0.15);
+	if (fade > 0.0) {
+		// trame ordonnée 4 × 4, plus dense au centre : effet de transparence sans tri des sprites
+		ivec2 q = ivec2(FRAGCOORD.xy) % 4;
+		if (BAYER[q.y * 4 + q.x] / 16.0 < fade * 0.72) { discard; }
 	}
 	ALBEDO = c.rgb;
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.45;
+	ALPHA_ANTIALIASING_EDGE = 0.3;
 }
 """
 
@@ -143,6 +149,8 @@ uniform float rows = 3.0;
 uniform float inset = 0.07;
 uniform float cloud_speed = 1.0;
 uniform vec3 path_tint = vec3(1.0);
+uniform float sharpen = 0.65;        // < 1 : mipmap plus fin (finesse du sol)
+uniform float detail = 0.30;         // force du grain fin superposé
 varying vec3 wpos;
 
 void vertex() {
@@ -181,8 +189,8 @@ void layer(vec2 s, vec2 dx, vec2 dy, float salt, out vec3 grass, out vec3 sand, 
 
 void fragment() {
 	vec2 s = wpos.xz / step_m;
-	vec2 dx = dFdx(s);
-	vec2 dy = dFdy(s);
+	vec2 dx = dFdx(s) * sharpen;
+	vec2 dy = dFdy(s) * sharpen;
 	// Deux grilles de tuiles décalées d'une demi-tuile, fondues : plus aucun liseré de tuile visible.
 	vec3 ga; vec3 sa; float wa;
 	vec3 gb; vec3 sb; float wb;
@@ -191,10 +199,20 @@ void fragment() {
 	vec3 grass = (ga * wa + gb * wb) / (wa + wb);
 	vec3 sand = (sa * wa + sb * wb) / (wa + wb);
 	sand = mix(vec3(dot(sand, vec3(0.299, 0.587, 0.114))), sand, 0.55) * path_tint;
+	// Grain fin : les mêmes tuiles à 2,7 fois l'échelle, en luminance seulement (brins, cailloux).
+	vec3 dg; vec3 ds; float dw;
+	layer(s * 2.7 + vec2(0.31, 0.77), dx * 2.7, dy * 2.7, 93.0, dg, ds, dw);
+	float lg = dot(dg, vec3(0.299, 0.587, 0.114));
+	float ls = dot(ds, vec3(0.299, 0.587, 0.114));
+	grass *= mix(1.0, clamp(lg / 0.40, 0.6, 1.5), detail);
+	sand *= mix(1.0, clamp(ls / 0.55, 0.6, 1.5), detail);
 	vec4 m = texture(mask, (wpos.xz - mask_origin) / mask_size);
 	float nz = texture(noise, wpos.xz * 0.09).r - 0.5;
 	float pv = m.r + nz * 0.30;
 	float pm = smoothstep(0.40, 0.56, pv);
+	// Gravillons sur les sentiers : petites taches claires et sombres.
+	float pb = texture(noise, wpos.xz * 1.15).r;
+	sand *= 1.0 + (smoothstep(0.70, 0.74, pb) * 0.16) - (smoothstep(0.24, 0.20, pb) * 0.14);
 	vec3 col = mix(grass, sand, pm);
 	float rim = smoothstep(0.22, 0.42, pv) * (1.0 - pm);
 	col *= 1.0 - rim * 0.20;
@@ -203,6 +221,9 @@ void fragment() {
 	col *= 1.0 - clamp(m.g, 0.0, 1.0) * 0.34;
 	float cl = texture(noise, wpos.xz * 0.008 + TIME * cloud_speed * vec2(0.0045, 0.0022)).r;
 	col *= 1.0 - smoothstep(0.56, 0.76, cl) * 0.15;
+	// contraste local léger : couleurs plus franches
+	float lum = dot(col, vec3(0.299, 0.587, 0.114));
+	col = clamp(mix(vec3(lum), col, 1.08) * 1.02, 0.0, 1.0);
 	ALBEDO = col;
 }
 """
@@ -294,9 +315,21 @@ static func noise_texture() -> NoiseTexture2D:
 	return nt
 
 
+## Anticrénelage 2× (bords des modèles 3D et des sprites de décor) tant que la scène est affichée.
+static func enable_msaa(node: Node) -> void:
+	if GfxQuality.low():
+		return
+	var vp: Viewport = node.get_viewport()
+	vp.msaa_3d = Viewport.MSAA_2X
+	node.tree_exiting.connect(func() -> void:
+		if is_instance_valid(vp):
+			vp.msaa_3d = Viewport.MSAA_DISABLED)
+
+
 ## Lumière et étalonnage communs à la carte et au combat sur place, plus une vignette douce.
 ## Sol et décor sont peints (sans éclairage) ; la lumière ne sert qu'aux marqueurs 3D.
 static func make_environment(parent: Node) -> void:
+	enable_msaa(parent)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.13, 0.20, 0.10)
