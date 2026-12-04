@@ -80,7 +80,7 @@ func _check_scene() -> void:
 	if scene == null:
 		return
 	var path: String = scene.scene_file_path
-	if path.ends_with("/Main.tscn") or path.ends_with("/TeamSelection.tscn"):
+	if path.ends_with("/Main.tscn") or path.ends_with("/IsoCombat.tscn") or path.ends_with("/TeamSelection.tscn"):
 		_start("tactique")
 	elif path.ends_with("/AdventureMap.tscn") or path.ends_with("/Adventure3D.tscn"):
 		_start("adventure")

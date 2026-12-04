@@ -15,13 +15,13 @@ extends RefCounted
 const CAM_YAW := PI * 0.25           # caméra placée côté +x +z, regard vers -x -z
 const SUB := 2                       # tuiles de sol par côté de case
 const RING := 8                      # épaisseur (en cases) de la forêt autour de la zone
-const TILE_INSET := 0.07             # rognage du losange : supprime le liseré sombre des tuiles
+const TILE_INSET := 0.14             # rognage du losange : on ne garde que l'intérieur des tuiles
 const DECOR_DIR := "res://assets/sprites/decor/sylve/"
 const TILE_DIR := "res://assets/sprites/tiles/"
 
 ## Biome d'Aventure -> préfixe des tuiles de sol, et tuiles de sentier.
 const TILESET := {
-	"Forêt": ["forest", "marees"], "Brasier": ["brasier", "mountain"], "Brumes": ["brumes", "forest"],
+	"Forêt": ["forest", "desert"], "Brasier": ["brasier", "mountain"], "Brumes": ["brumes", "forest"],
 	"Montagne": ["mountain", "desert"], "Vents": ["vents", "marees"], "Ombres": ["ombres", "mountain"],
 	"Désert": ["desert", "marees"], "Marées": ["marees", "desert"], "Cristaux": ["cristaux", "mountain"],
 	"Rouages": ["rouages", "mountain"], "Donjon": ["mountain", "ombres"],
@@ -55,23 +55,33 @@ const GROUND_FAMILY := {"flowers": "flowers", "grass": "grass", "mushrooms": "mu
 const DECOR_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_prepass_alpha;
-uniform sampler2D tex : source_color, filter_linear_mipmap;
-uniform vec3 focus = vec3(0.0, -1000.0, 0.0);   // position du joueur (monde) ; y très bas = pas de joueur
-uniform float fade_radius = 1.5;                // rayon (m, plan de l'écran) de la zone ajourée
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
+uniform vec3 focus[8];                          // positions (monde) des personnages à dégager
+uniform int focus_count = 0;
+uniform float fade_radius = 1.2;                // rayon (m, plan de l'écran) de la zone ajourée
+const float BAYER[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 void fragment() {
-	vec4 c = texture(tex, UV);
-	if (c.a < 0.45) { discard; }
-	if (focus.y > -500.0) {
-		vec3 fv = (VIEW_MATRIX * vec4(focus + vec3(0.0, 1.0, 0.0), 1.0)).xyz;
+	// léger biais de mipmap : sprites plus nets une fois réduits par la caméra
+	vec4 c = texture(tex, UV, -0.7);
+	float fade = 0.0;
+	for (int i = 0; i < 8; i++) {
+		if (i >= focus_count) { break; }
+		vec3 fv = (VIEW_MATRIX * vec4(focus[i] + vec3(0.0, 1.0, 0.0), 1.0)).xyz;
 		vec2 dd = VERTEX.xy - fv.xy;
 		dd.y *= 0.75;
-		if (VERTEX.z > fv.z + 1.0 && length(dd) < fade_radius) {
-			ivec2 p = ivec2(FRAGCOORD.xy) % 2;
-			if (p.x + p.y != 1) { discard; }
-			c.rgb = mix(c.rgb, vec3(0.75, 0.85, 0.70), 0.15);
+		if (fade_radius > 0.0 && VERTEX.z > fv.z + 1.0) {
+			fade = max(fade, 1.0 - smoothstep(fade_radius * 0.55, fade_radius, length(dd)));
 		}
 	}
+	if (fade > 0.0) {
+		// trame ordonnée 4 × 4, plus dense au centre : effet de transparence sans tri des sprites
+		ivec2 q = ivec2(FRAGCOORD.xy) % 4;
+		if (BAYER[q.y * 4 + q.x] / 16.0 < fade * 0.72) { discard; }
+	}
 	ALBEDO = c.rgb;
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.45;
+	ALPHA_ANTIALIASING_EDGE = 0.3;
 }
 """
 
@@ -97,8 +107,18 @@ static func build(zone_id: String) -> Node3D:
 
 ## Position du joueur pour l'ajourage du décor qui le masque (à appeler chaque image).
 static func set_focus(p: Vector3) -> void:
+	set_foci([p])
+
+
+## Plusieurs personnages à dégager (combat : toutes les unités), 8 au plus.
+static func set_foci(points: Array) -> void:
+	var arr: PackedVector3Array = PackedVector3Array()
+	for i: int in range(8):
+		arr.append(points[i] if i < points.size() else Vector3(0.0, -1000.0, 0.0))
+	var n: int = mini(points.size(), 8)
 	for m: ShaderMaterial in decor_materials:
-		m.set_shader_parameter("focus", p)
+		m.set_shader_parameter("focus", arr)
+		m.set_shader_parameter("focus_count", n)
 
 
 ## Appartient-on à la zone jouable (case dans la grille et pas un vide) ?
@@ -108,12 +128,111 @@ static func in_zone(t: Dictionary, c: Vector2i) -> bool:
 
 
 # ═══════════════════════════════════════════════════════════════════════
-#  Sol : tuiles isométriques des combats posées à plat
+#  Sol peint : tuiles des combats + masque (sentiers doux, ombres de contact) + variations
 # ═══════════════════════════════════════════════════════════════════════
 
-## Une seule maille pour tout le sol : un atlas (6 tuiles de biome + 3 de sentier) et, par sous-case, un
-## carré dont les coins reçoivent les 4 sommets du losange de la tuile (application affine exacte).
-static func _build_ground(t: Dictionary, rng: RandomNumberGenerator) -> MeshInstance3D:
+## Sol en un seul quad : le shader choisit une variante de tuile par sous-case (losange de la tuile appliqué
+## sur le carré, dérivées continues : pas de couture de mipmap), fond le sentier dans l'herbe avec un bord
+## irrégulier et une lisière plus sombre, assombrit le pied des arbres et des lisières (ombre de contact),
+## module la couleur par grandes taches et fait passer l'ombre des nuages.
+const GROUND_SHADER := """
+shader_type spatial;
+render_mode unshaded;
+uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D mask : filter_linear, repeat_disable;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform vec2 mask_origin;
+uniform vec2 mask_size;
+uniform float step_m = 1.5;
+uniform float cols = 4.0;
+uniform float rows = 3.0;
+uniform float inset = 0.07;
+uniform float cloud_speed = 1.0;
+uniform vec3 path_tint = vec3(1.0);
+uniform float sharpen = 0.65;        // < 1 : mipmap plus fin (finesse du sol)
+uniform float detail = 0.30;         // force du grain fin superposé
+varying vec3 wpos;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+vec3 tile(float idx, vec2 f, vec2 dx, vec2 dy) {
+	float col = mod(idx, cols);
+	float row = floor(idx / cols);
+	float k = 0.5 - inset * 0.5;
+	vec2 d = vec2(0.5 + (f.x - f.y) * k, 0.5 + (f.x + f.y - 1.0) * k);
+	vec2 sc = vec2(cols, rows);
+	vec2 uv = (vec2(col, row) + d) / sc;
+	vec2 gx = vec2(k * (dx.x - dx.y), k * (dx.x + dx.y)) / sc;
+	vec2 gy = vec2(k * (dy.x - dy.y), k * (dy.x + dy.y)) / sc;
+	return textureGrad(atlas, uv, gx, gy).rgb;
+}
+
+float pick_grass(float h) {
+	return h < 0.34 ? 0.0 : (h < 0.60 ? 1.0 : (h < 0.72 ? 2.0 : (h < 0.84 ? 3.0 : (h < 0.95 ? 4.0 : 5.0))));
+}
+
+// Une couche de tuiles ; w : poids (fort au centre de la tuile, nul sur son bord biseauté).
+void layer(vec2 s, vec2 dx, vec2 dy, float salt, out vec3 grass, out vec3 sand, out float w) {
+	vec2 cell = floor(s);
+	vec2 f = s - cell;
+	grass = tile(pick_grass(hash(cell + salt)), f, dx, dy);
+	sand = tile(6.0 + floor(hash(cell + vec2(17.0, 3.0) + salt) * 2.99), f, dx, dy);
+	float a = (1.0 - abs(2.0 * f.x - 1.0)) + (1.0 - abs(2.0 * f.y - 1.0));
+	w = a * a * a + 0.0001;
+}
+
+void fragment() {
+	vec2 s = wpos.xz / step_m;
+	vec2 dx = dFdx(s) * sharpen;
+	vec2 dy = dFdy(s) * sharpen;
+	// Deux grilles de tuiles décalées d'une demi-tuile, fondues : plus aucun liseré de tuile visible.
+	vec3 ga; vec3 sa; float wa;
+	vec3 gb; vec3 sb; float wb;
+	layer(s, dx, dy, 0.0, ga, sa, wa);
+	layer(s + vec2(0.5), dx, dy, 41.0, gb, sb, wb);
+	vec3 grass = (ga * wa + gb * wb) / (wa + wb);
+	vec3 sand = (sa * wa + sb * wb) / (wa + wb);
+	sand = mix(vec3(dot(sand, vec3(0.299, 0.587, 0.114))), sand, 0.55) * path_tint;
+	// Grain fin : les mêmes tuiles à 2,7 fois l'échelle, en luminance seulement (brins, cailloux).
+	vec3 dg; vec3 ds; float dw;
+	layer(s * 2.7 + vec2(0.31, 0.77), dx * 2.7, dy * 2.7, 93.0, dg, ds, dw);
+	float lg = dot(dg, vec3(0.299, 0.587, 0.114));
+	float ls = dot(ds, vec3(0.299, 0.587, 0.114));
+	grass *= mix(1.0, clamp(lg / 0.40, 0.6, 1.5), detail);
+	sand *= mix(1.0, clamp(ls / 0.55, 0.6, 1.5), detail);
+	vec4 m = texture(mask, (wpos.xz - mask_origin) / mask_size);
+	float nz = texture(noise, wpos.xz * 0.09).r - 0.5;
+	float pv = m.r + nz * 0.30;
+	float pm = smoothstep(0.40, 0.56, pv);
+	// Gravillons sur les sentiers : petites taches claires et sombres.
+	float pb = texture(noise, wpos.xz * 1.15).r;
+	sand *= 1.0 + (smoothstep(0.70, 0.74, pb) * 0.16) - (smoothstep(0.24, 0.20, pb) * 0.14);
+	vec3 col = mix(grass, sand, pm);
+	float rim = smoothstep(0.22, 0.42, pv) * (1.0 - pm);
+	col *= 1.0 - rim * 0.20;
+	float big = texture(noise, wpos.xz * 0.016 + vec2(0.37, 0.11)).r;
+	col *= mix(vec3(0.84, 0.91, 0.78), vec3(1.10, 1.07, 0.90), smoothstep(0.25, 0.75, big));
+	col *= 1.0 - clamp(m.g, 0.0, 1.0) * 0.34;
+	float cl = texture(noise, wpos.xz * 0.008 + TIME * cloud_speed * vec2(0.0045, 0.0022)).r;
+	col *= 1.0 - smoothstep(0.56, 0.76, cl) * 0.15;
+	// contraste local léger : couleurs plus franches
+	float lum = dot(col, vec3(0.299, 0.587, 0.114));
+	col = clamp(mix(vec3(lum), col, 1.08) * 1.02, 0.0, 1.0);
+	ALBEDO = col;
+}
+"""
+const MASK_RES := 4                  # pixels du masque par case
+
+static var _noise_tex: NoiseTexture2D = null
+
+
+static func _build_ground(t: Dictionary, _rng: RandomNumberGenerator) -> MeshInstance3D:
 	var biome: String = String(t["biome"])
 	var ts: Array = TILESET.get(biome, TILESET["Forêt"])
 	var names: Array[String] = []
@@ -122,72 +241,141 @@ static func _build_ground(t: Dictionary, rng: RandomNumberGenerator) -> MeshInst
 	for k2: int in range(1, 4):
 		names.append("%s_ground_%02d" % [ts[1], k2])
 	var atlas_info: Dictionary = _ground_atlas(names)
-	var cols: int = int(atlas_info["cols"])
-	var rows: int = int(atlas_info["rows"])
 	var size: Vector2i = t["size"]
-	var paths: Dictionary = t["paths"]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)
-	var step: float = Adv3DWorld.CELL / float(SUB)
-	for cy: int in range(-RING, size.y + RING):
-		for cx: int in range(-RING, size.x + RING):
-			var c := Vector2i(cx, cy)
-			var on_path: bool = paths.has(c)
-			for sy: int in range(SUB):
-				for sx: int in range(SUB):
-					var idx: int = 6 + rng.randi_range(0, 2) if on_path else _weighted(rng)
-					var col: int = idx % cols
-					var row: int = idx / cols
-					var x0: float = float(cx) * Adv3DWorld.CELL + float(sx) * step
-					var z0: float = float(cy) * Adv3DWorld.CELL + float(sy) * step
-					_tile_quad(st, x0, z0, step, col, row, cols, rows)
-	var mesh: ArrayMesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_texture = atlas_info["tex"]
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	mat.albedo_color = Color(1.0, 1.0, 1.0)
+	var cs: float = Adv3DWorld.CELL
+	var ext := Vector2i(size.x + RING * 2, size.y + RING * 2)
+	var origin := Vector2(-float(RING) * cs, -float(RING) * cs)
+	var world_size := Vector2(float(ext.x) * cs, float(ext.y) * cs)
+	var sh := Shader.new()
+	sh.code = GROUND_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("atlas", atlas_info["tex"])
+	mat.set_shader_parameter("mask", ground_mask(t))
+	mat.set_shader_parameter("noise", noise_texture())
+	mat.set_shader_parameter("mask_origin", origin)
+	mat.set_shader_parameter("mask_size", world_size)
+	mat.set_shader_parameter("step_m", cs / float(SUB))
+	mat.set_shader_parameter("cols", float(atlas_info["cols"]))
+	mat.set_shader_parameter("rows", float(atlas_info["rows"]))
+	mat.set_shader_parameter("inset", TILE_INSET)
+	mat.set_shader_parameter("cloud_speed", 0.0 if GfxQuality.low() else 1.0)
+	# Sentier de terre battue en forêt (tuiles de sable assombries et réchauffées).
+	mat.set_shader_parameter("path_tint", Vector3(0.86, 0.76, 0.60) if biome == "Forêt" else Vector3(1.0, 1.0, 1.0))
+	var pm := PlaneMesh.new()
+	pm.size = world_size
 	var mi := MeshInstance3D.new()
 	mi.name = "Ground"
-	mi.mesh = mesh
+	mi.mesh = pm
 	mi.material_override = mat
+	mi.position = Vector3(origin.x + world_size.x * 0.5, 0.0, origin.y + world_size.y * 0.5)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
 
-static func _weighted(rng: RandomNumberGenerator) -> int:
-	var total: float = 0.0
-	for w: float in TILE_WEIGHTS:
-		total += w
-	var r: float = rng.randf() * total
-	for i: int in range(TILE_WEIGHTS.size()):
-		r -= TILE_WEIGHTS[i]
-		if r <= 0.0:
-			return i
-	return 0
+## Masque du sol (MASK_RES px par case, flouté) : R = sentier, G = ombre de contact (obstacles, hors zone, vides).
+static func ground_mask(t: Dictionary) -> ImageTexture:
+	var size: Vector2i = t["size"]
+	var ext := Vector2i(size.x + RING * 2, size.y + RING * 2)
+	var img := Image.create(ext.x, ext.y, false, Image.FORMAT_RGBA8)
+	var paths: Dictionary = t["paths"]
+	var obstacles: Dictionary = t["obstacles"]
+	for y: int in range(ext.y):
+		for x: int in range(ext.x):
+			var c := Vector2i(x - RING, y - RING)
+			var r: float = 1.0 if paths.has(c) else 0.0
+			var g: float = 0.0
+			if not in_zone(t, c):
+				g = 1.0
+			elif obstacles.has(c):
+				g = 0.75
+			img.set_pixel(x, y, Color(r, g, 0.0, 1.0))
+	# flou : agrandissement bicubique (bords doux et arrondis), puis léger lissage
+	img.resize(ext.x * MASK_RES, ext.y * MASK_RES, Image.INTERPOLATE_CUBIC)
+	img.resize(ext.x * 2, ext.y * 2, Image.INTERPOLATE_BILINEAR)
+	img.resize(ext.x * MASK_RES, ext.y * MASK_RES, Image.INTERPOLATE_CUBIC)
+	return ImageTexture.create_from_image(img)
 
 
-## Carré [x0, x0+s] × [z0, z0+s] : coin (x0, z0) = sommet haut du losange (le plus loin de la caméra),
-## (x0+s, z0) = droite, (x0+s, z0+s) = bas, (x0, z0+s) = gauche.
-static func _tile_quad(st: SurfaceTool, x0: float, z0: float, s: float, col: int, row: int, cols: int, rows: int) -> void:
-	var cw: float = 1.0 / float(cols)
-	var ch: float = 1.0 / float(rows)
-	var cu: float = (float(col) + 0.5) * cw
-	var cv: float = (float(row) + 0.5) * ch
-	var k: float = 0.5 - TILE_INSET * 0.5
-	var uv_top := Vector2(cu, cv - ch * k)
-	var uv_right := Vector2(cu + cw * k, cv)
-	var uv_bottom := Vector2(cu, cv + ch * k)
-	var uv_left := Vector2(cu - cw * k, cv)
-	var p_top := Vector3(x0, 0.0, z0)
-	var p_right := Vector3(x0 + s, 0.0, z0)
-	var p_bottom := Vector3(x0 + s, 0.0, z0 + s)
-	var p_left := Vector3(x0, 0.0, z0 + s)
-	for pair: Array in [[p_top, uv_top], [p_right, uv_right], [p_bottom, uv_bottom],
-			[p_top, uv_top], [p_bottom, uv_bottom], [p_left, uv_left]]:
-		st.set_uv(pair[1])
-		st.add_vertex(pair[0])
+## Bruit doux sans couture (taches de couleur, bord des sentiers, ombres de nuages).
+static func noise_texture() -> NoiseTexture2D:
+	if _noise_tex != null:
+		return _noise_tex
+	var fn := FastNoiseLite.new()
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	fn.frequency = 0.012
+	fn.fractal_octaves = 4
+	var nt := NoiseTexture2D.new()
+	nt.width = 256
+	nt.height = 256
+	nt.seamless = true
+	nt.generate_mipmaps = true
+	nt.noise = fn
+	_noise_tex = nt
+	return nt
+
+
+## Anticrénelage 2× (bords des modèles 3D et des sprites de décor) tant que la scène est affichée.
+static func enable_msaa(node: Node) -> void:
+	if GfxQuality.low():
+		return
+	var vp: Viewport = node.get_viewport()
+	vp.msaa_3d = Viewport.MSAA_2X
+	node.tree_exiting.connect(func() -> void:
+		if is_instance_valid(vp):
+			vp.msaa_3d = Viewport.MSAA_DISABLED)
+
+
+## Lumière et étalonnage communs à la carte et au combat sur place, plus une vignette douce.
+## Sol et décor sont peints (sans éclairage) ; la lumière ne sert qu'aux marqueurs 3D.
+static func make_environment(parent: Node) -> void:
+	enable_msaa(parent)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.13, 0.20, 0.10)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.86, 0.88, 0.84)
+	env.ambient_light_energy = 0.75
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.glow_enabled = not GfxQuality.low()
+	env.glow_intensity = 0.30
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 0.9
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.10
+	env.adjustment_contrast = 1.06
+	env.adjustment_brightness = 1.02
+	var we := WorldEnvironment.new()
+	we.environment = env
+	parent.add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 0.9
+	sun.rotation_degrees = Vector3(-55.0, -20.0, 0.0)
+	sun.shadow_enabled = false
+	parent.add_child(sun)
+	# Vignette : lumière chaude en haut à gauche, bords assombris (le regard reste au centre).
+	var layer := CanvasLayer.new()
+	layer.layer = -1
+	layer.name = "IsoVignette"
+	parent.add_child(layer)
+	var g := Gradient.new()
+	g.set_color(0, Color(1.0, 0.95, 0.80, 0.0))
+	g.set_color(1, Color(0.02, 0.05, 0.03, 0.55))
+	g.add_point(0.62, Color(0.0, 0.0, 0.0, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.45)
+	gt.fill_to = Vector2(1.05, 0.5)
+	gt.width = 256
+	gt.height = 256
+	var r := TextureRect.new()
+	r.texture = gt
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(r)
 
 
 ## Atlas des tuiles (cases de 256 × 128) avec mipmaps. Une tuile absente laisse sa case vert sombre.
@@ -287,6 +475,13 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 			if ground.has(c):
 				var fam3: String = String(GROUND_FAMILY.get(String(ground[c]), "grass"))
 				out.append([fam3, ctr.x + rng.randf_range(-0.8, 0.8), ctr.y + rng.randf_range(-0.8, 0.8), rng.randf_range(0.85, 1.1)])
+			# Lisière des sentiers : touffes et petites pierres qui mordent sur le bord.
+			if not paths.has(c):
+				for dn: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					if paths.has(c + dn) and rng.randf() < 0.45:
+						var edge := Vector2(dn) * cs * 0.45
+						out.append([["grass", "grass", "flowers", "rock"][rng.randi_range(0, 3)], ctr.x + edge.x + rng.randf_range(-0.6, 0.6),
+							ctr.y + edge.y + rng.randf_range(-0.6, 0.6), rng.randf_range(0.35, 0.55)])
 			# Semis d'herbes hors sentiers : densité « Wakfu » sans bloquer le passage.
 			if not paths.has(c) and rng.randf() < 0.55:
 				var n: int = rng.randi_range(1, 2)
@@ -331,7 +526,7 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 		mat.shader = _decor_shader
 		mat.set_shader_parameter("tex", decor_texture(key2))
 		# les petites plantes ne masquent personne : pas d'ajourage
-		mat.set_shader_parameter("fade_radius", 1.5 if not (key2.begins_with("grass") or key2.begins_with("flower")) else 0.0)
+		mat.set_shader_parameter("fade_radius", 1.2 if not (key2.begins_with("grass") or key2.begins_with("flower")) else 0.0)
 		decor_materials.append(mat)
 		quad.material = mat
 		var mm := MultiMesh.new()

@@ -7,7 +7,7 @@ Même monde, même sauvegarde, mêmes combats que les autres vues : seule la pr�
 
 | Élément | Rendu |
 |---|---|
-| Sol | les tuiles isométriques 2:1 des combats (`assets/sprites/tiles/<biome>_ground_XX.png`), posées à plat, 2 × 2 tuiles par case ; sentiers en tuiles claires |
+| Sol | **sol peint** (shader) à partir des tuiles 2:1 des combats (`assets/sprites/tiles/<biome>_ground_XX.png`) : deux grilles de tuiles décalées et fondues (plus aucun liseré de tuile), sentiers aux bords irréguliers fondus dans l'herbe (terre battue en forêt), ombre de contact au pied des arbres et des lisières, grandes taches de couleur, ombre des nuages qui passe ; vignette douce |
 | Décor | les sprites illustrés de la Sylve (`assets/sprites/decor/sylve/`) en cartes verticales tournées vers la caméra ; herbes et fleurs semées ; forêt dense autour de la zone et dans les vides |
 | Héros | le **modèle 3D du héros de tête** (`assets/heroes3d/`, clips Idle / Walk), repli sur Zimut |
 | PNJ | Aldric, le druide (modèle 3D `druide.glb`), près du départ de la Sylve |
@@ -27,8 +27,24 @@ cinématique (ombrage calculé, indépendant de l'appareil). Ombres rondes au so
 | Zoomer | pincer | molette |
 
 Toucher un groupe de monstres : on s'en approche, la fenêtre « Combattre / Plus tard » s'ouvre (comme en 3D).
-En acceptant, **la grille de combat s'allume au sol** autour du point de rencontre, puis le combat Tactique
-habituel se lance (TeamSelection → Main) ; au retour, on revient à la même place (`adventure_view = "iso"`).
+
+## Combat façon Wakfu : sur la carte
+
+En acceptant, **le combat se joue sur la carte, à l'endroit de la rencontre** (scène `IsoCombat`, sans passer
+par l'écran d'équipe : l'équipe de la partie part au combat, hors héros retenus en Conquête).
+
+- Plateau 10 × 10 découpé dans la carte autour de la rencontre, une case de combat = une tuile de sol (1,5 m).
+  Arbres et rochers de la carte deviennent des obstacles, le hors-zone et les vides des cases « void » ; seule la
+  plus grande région connexe reste jouable (plateau dégagé si elle fait moins de 40 cases).
+- Héros placés du côté du joueur, monstres du côté du groupe rencontré.
+- Combattants en **modèles 3D** (héros, boss, monstres de biome) avec leurs clips (marche, attaque, sort, coup
+  reçu, mort) ; invocations et ennemis sans modèle : leur sprite de combat en carte verticale.
+- Cases allumées au sol comme dans Wakfu : déplacement (vert), trajet, portée du sort (bleu), cibles valides,
+  zone d'effet (orange), menace d'un ennemi (appui long) ; aperçu des dégâts au-dessus des cibles.
+- Le décor qui masque un combattant devient ajouré.
+- **Mêmes règles, même IA, même HUD, mêmes récompenses** que le combat Tactique : GameManager, TurnManager et
+  UIManager sont repris tels quels, seule la vue change (`IsoGridView` remplace `GridManager`). La fenêtre de
+  résultat ramène sur la carte iso, au même endroit.
 
 ## Fichiers
 
@@ -40,9 +56,14 @@ scripts/adventure_iso/
   AdvIsoWorld.gd      # sol (atlas de tuiles, une seule maille) et décor (une MultiMesh par image), ombres rondes
   AdvIsoExplorer.gd   # hérite d'Adv3DExplorer : caméra orthographique fixe, zoom, suivi de chemin (go_to)
   AdvIsoActor.gd      # modèles 3D : héros/PNJ (Hero3D.MODELS + clips), monstres sans squelette (balancement), repli Zimut
+  IsoCombat.gd        # combat sur la carte : plateau tiré de la carte, placement, GameManager + UIManager + TurnManager
+  IsoGridView.gd      # vue du combat (remplace GridManager) : cases au sol, unités 3D, animations des événements
+scenes/IsoCombat.tscn         # racine nommée « Main » (GameManager / UIManager / TurnManager cherchent /root/Main/GridManager)
 assets/ui/modes/mode_iso.png  # vignette du bouton de mode
 tests/test_adventure_iso.gd   # headless : routage, monde, modèles, chemin, grille, lancement du combat
-tests/shot_adventure_iso.gd   # captures (xvfb)
+tests/test_iso_combat.gd      # headless : combat sur la carte complet (plateau, placement, modèles, auto → résultat)
+tests/shot_adventure_iso.gd   # captures de la carte (xvfb)
+tests/shot_iso_combat.gd      # captures du combat sur la carte (xvfb)
 ```
 
 Branchements : `GameSettings.ADVENTURE_SCENES["iso"]`, bouton dans `SaveSlotsUI`, retour direct depuis l'écran
@@ -53,13 +74,14 @@ voile de chargement (`SceneVeil`), nom de scène (`ProgressionManager`).
 
 ```bash
 godot --headless --path . -s tests/test_adventure_iso.gd
+godot --headless --path . -s tests/test_iso_combat.gd
 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibility --resolution 1920x864 \
   --path . -s tests/shot_adventure_iso.gd -- /tmp/iso
 ```
 
 ## Limites connues (bêta)
 
-- Combat pas encore joué **sur** la carte : la grille s'allume, puis on bascule sur la scène de combat.
+- Le combat sur la carte recharge la scène (même cadrage, même décor) ; HUD du combat Tactique.
 - Décor de la Sylve dans toutes les Nations (seules les tuiles de sol suivent le biome).
 - Un seul modèle de monstre par biome, quel que soit le nom du groupe.
 - HUD repris du monde ouvert 3D (la maquette prévoit des panneaux sombres bordés d'or).

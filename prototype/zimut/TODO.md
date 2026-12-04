@@ -38,7 +38,10 @@ peaufinées avant d'en créer d'autres.
 ### Vue « Iso (bêta) » façon Wakfu (voir `AVENTURE_ISO.md`)
 
 - [x] Première version : monde isométrique peint, héros/PNJ/monstres en modèles 3D, déplacement au toucher, grille de combat allumée au sol.
-- [ ] Combat **sur place** : jouer le combat Tactique sur la grille de la carte au lieu de changer de scène.
+- [x] Combat **sur place** façon Wakfu : plateau découpé dans la carte, modèles 3D, mêmes règles / IA / HUD / récompenses.
+- [x] Sol peint (tuiles fondues sans liseré, sentiers doux, ombres de contact, nuages, vignette).
+- [ ] Phase de placement avant le combat (choisir sa case de départ, comme dans Wakfu).
+- [ ] Effets de sorts 3D par élément (aujourd'hui : projectile, anneaux, chiffres flottants).
 - [ ] HUD aux couleurs de la maquette (panneaux sombres bordés d'or, barre d'actions en bas, quête suivie).
 - [ ] Décor propre à chaque Nation (aujourd'hui : sprites de la Sylve partout, seules les tuiles de sol changent).
 - [ ] Monstres 3D par espèce (aujourd'hui : lutin, yeti ou harpie selon le biome, quel que soit le nom du groupe).
