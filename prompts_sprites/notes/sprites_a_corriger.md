@@ -164,7 +164,7 @@ Intégrés quand même quand c'était exploitable ; voici ce qu'il faut reprendr
 - Poses `_attack_3` et `_walk` retirées pour mage, sylvain, chasseur, assassin, tank, géomancien, invocateur (ancien personnage ; les planches 2×2 n'en ont que 4).
 
 ## V69b — contrôle de la passe V3/V4 de Mistral
-Voir `prompts_sprites/corrections_heros_V3.md` (druide et soigneur : vues anciennes conservées ; artificier attaques 1-2 et chasseur arc à refaire).
+Voir `prompts_sprites/notes/corrections_heros_V3.md` (druide et soigneur : vues anciennes conservées ; artificier attaques 1-2 et chasseur arc à refaire).
 
 ## V72 — passe Mistral V5–V8 + ennemis/boss 2×2 (35 personnages)
 Outils : `tools/integrer_heros_v2b.py` (héros), `tools/integrer_ennemis_v2b.py` (ennemis/boss), `tools/nettoyer_blanc_sol.py` (plaques blanches résiduelles), `tools/couper_composite.py --blanc`.

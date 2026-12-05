@@ -4,7 +4,7 @@
     python3 tools/decor_nations.py            # renomme + redécoupe, puis supprime les planches copiées
     python3 tools/decor_nations.py --dry-run  # affiche seulement ce qui serait fait
 
-Pourquoi : sur les planches prompts_sprites/biome_<nation>_elements.png, les étiquettes sont décalées par rapport
+Pourquoi : sur les planches prompts_sprites/elements/<nation>.png, les étiquettes sont décalées par rapport
 aux dessins, et les fichiers découpés ont repris ces étiquettes (ex. Brasier : « souche_porte.png » est un
 lampadaire, « hotel_de_ville.png » une forge). De plus, le détourage a percé les objets clairs (glace, coquillages,
 nuages : taches transparentes au milieu de l'objet).
@@ -17,7 +17,7 @@ Ce que fait l'outil, pour chaque Nation :
   2. redécoupe l'élément depuis la planche (retrouvé par corrélation) : seule la couleur de fond (blanc ou gris
      selon la planche) reliée au bord, ou en grande plage enfermée (ouverture d'une arche), devient transparente —
      plus de trous dans les objets clairs ; bord adouci, couleurs de bord décontaminées ;
-  3. supprime la copie de la planche (planche_elements.png) du dossier du jeu : elle reste dans prompts_sprites/
+  3. supprime la copie de la planche (planche_elements.png) du dossier du jeu : elle reste dans prompts_sprites/elements/
      et n'alourdit plus l'APK.
 """
 import os
@@ -29,7 +29,7 @@ from PIL import Image
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 DECOR = os.path.join(ROOT, "assets", "sprites", "decor")
-PLANCHES = os.path.normpath(os.path.join(ROOT, "..", "..", "prompts_sprites"))
+PLANCHES = os.path.normpath(os.path.join(ROOT, "..", "..", "prompts_sprites", "elements"))
 
 # ancien nom (étiquette décalée) -> vrai contenu
 COMMON = {"banniere": "banniere", "bibliotheque": "echoppe", "borne": "borne", "chariot": "chariot", "echoppe": "maison",
@@ -181,7 +181,7 @@ def main() -> None:
         full.update(table)
         news = list(full.values())
         assert len(news) == len(set(news)) == 30, (nat, sorted(news))
-        planche_path = os.path.join(PLANCHES, "biome_%s_elements.png" % nat)
+        planche_path = os.path.join(PLANCHES, "%s.png" % nat)
         planche = np.array(Image.open(planche_path).convert("RGB"))
         bgcol = np.median(planche[4:40, 4:40].reshape(-1, 3), axis=0)     # fond uni : blanc ou gris selon la planche
         done = []

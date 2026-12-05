@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Découpe les planches de décor « végétation » et « sol » (prompts_sprites/decors.2/<nation>_*.png).
+"""Découpe les planches de décor « végétation » et « sol » (prompts_sprites/decors/<nation>_*.png).
 
 Planches générées sur fond blanc pur, une grille régulière (5 × 5 végétation, 4 × 4 sol), un objet par case :
   - végétation -> assets/sprites/decor/<nation>/<rôle>.png (détourage du fond blanc relié au bord, trous
@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.normpath(os.path.join(ROOT, "..", "..", "prompts_sprites", "decors.2"))
+SRC = os.path.normpath(os.path.join(ROOT, "..", "..", "prompts_sprites", "decors"))
 DST = os.path.join(ROOT, "assets", "sprites", "decor")
 
 VEGETATION = [
@@ -35,6 +35,15 @@ SOL = [
     "flaque", "racines", "sentier", "paves",
     "sillons", "pas_japonais", "champignons", "pietine",
 ]
+# Planches dont l'ordre diffère de la demande (le générateur a sauté ou permuté des objets) : ordre réel.
+VEG_ORDER = {
+    "cimes": ["sapin", "sapin_2", "arbre_5", "arbre_6", "sapin_3", "arbre_4", "arbre_3", "buisson_2", "buisson_3",
+              "buisson_4", "haie", "ble", "soja", "mais", "potager", "meule", "cloture", "epouvantail", "herbe_2",
+              "herbe_3", "fougeres", "fleurs_champs", "rocher_mousse", "souche_champignons", "cairn"],
+    "ombres": ["arbre_3", "arbre_4", "arbre_5", "arbre_6", "sapin", "sapin_2", "saule", "arbre_ancien", "buisson_2",
+               "buisson_3", "buisson_4", "haie", "ble", "soja", "mais", "meule", "cloture", "potager", "epouvantail",
+               "rocher_mousse", "herbe_2", "herbe_3", "fougeres", "fleurs_champs", "souche_champignons"],
+}
 # Objets ajourés : on garde transparents les jours enfermés (entre les barreaux).
 OPEN = {"cloture"}
 MAX_H = 384
@@ -71,22 +80,28 @@ def grid_boxes(img: np.ndarray, cols: int, thr: int = 14) -> list[tuple[int, int
     ys, xs = np.nonzero(mask)
     X0, X1, Y0, Y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
     cw, ch = (X1 - X0) / cols, (Y1 - Y0) / cols
-    n, lab, st, cen = cv2.connectedComponentsWithStats(cv2.dilate(mask, np.ones((7, 7), np.uint8)), connectivity=8)
+    n, lab, st, cen = cv2.connectedComponentsWithStats(cv2.dilate(mask, np.ones((3, 3), np.uint8)), connectivity=8)
     cells: dict[tuple[int, int], list] = {}
     for i in range(1, n):
         if st[i, cv2.CC_STAT_AREA] < 60:
             continue
         cx = min(cols - 1, int((cen[i][0] - X0) / cw))
         cy = min(cols - 1, int((cen[i][1] - Y0) / ch))
-        x, y, w, h = st[i, :4]
-        b = cells.get((cy, cx))
-        cells[(cy, cx)] = (x, y, x + w, y + h) if b is None else (min(b[0], x), min(b[1], y), max(b[2], x + w), max(b[3], y + h))
+        cells.setdefault((cy, cx), []).append(st[i])
     out = []
     for r in range(cols):
         for c in range(cols):
-            b = cells.get((r, c))
-            if b is not None:
-                out.append((int(b[0]), int(b[1]), int(b[2] - b[0]), int(b[3] - b[1])))
+            parts = cells.get((r, c))
+            if not parts:
+                continue
+            # miettes d'un voisin (bout de citrouille, brin) : on ne garde que les morceaux d'au moins 4 %
+            big = max(int(p[cv2.CC_STAT_AREA]) for p in parts)
+            parts = [p for p in parts if p[cv2.CC_STAT_AREA] >= big * 0.04]
+            x0 = min(int(p[0]) for p in parts)
+            y0 = min(int(p[1]) for p in parts)
+            x1 = max(int(p[0] + p[2]) for p in parts)
+            y1 = max(int(p[1] + p[3]) for p in parts)
+            out.append((x0, y0, x1 - x0, y1 - y0))
     return out
 
 
@@ -146,12 +161,12 @@ def cut_sol(img: np.ndarray, box, seed: int) -> np.ndarray:
     mx = (cx + (u - v) * hw).astype(np.float32)
     my = (cy + (u + v - 1.0) * hh).astype(np.float32)
     rgb = cv2.remap(crop, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    # bord fondu : distance au bord du carré, bruitée
+    # bord fondu en tache arrondie et bruitée (jamais de coins carrés visibles une fois posée au sol)
     rng = np.random.default_rng(seed)
-    noise = cv2.GaussianBlur(rng.random((n, n)).astype(np.float32), (0, 0), n / 18)
+    noise = cv2.GaussianBlur(rng.random((n, n)).astype(np.float32), (0, 0), n / 14)
     noise = (noise - noise.min()) / max(1e-6, noise.max() - noise.min())
-    d = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v))
-    edge = np.clip((d - 0.02 - noise * 0.14) / 0.16, 0, 1)
+    r = np.sqrt((u - 0.5) ** 2 + (v - 0.5) ** 2) * 2.0
+    edge = np.clip((0.95 - r - (noise - 0.5) * 0.45) / 0.42, 0, 1)
     a = edge * edge * (3 - 2 * edge)
     return np.dstack([rgb, a * 255]).astype(np.uint8)
 
@@ -170,10 +185,11 @@ def main(nations: list[str]) -> None:
         if os.path.exists(veg):
             img = cv2.cvtColor(cv2.imread(veg), cv2.COLOR_BGR2RGB)
             boxes = grid_boxes(img, 5)
-            if len(boxes) != len(VEGETATION):
-                print(f"  {nat} végétation : {len(boxes)} objets trouvés au lieu de {len(VEGETATION)} — ignorée")
+            names = VEG_ORDER.get(nat, VEGETATION)
+            if len(boxes) != len(names):
+                print(f"  {nat} végétation : {len(boxes)} objets trouvés au lieu de {len(names)} — ignorée")
             else:
-                for name, b in zip(VEGETATION, boxes):
+                for name, b in zip(names, boxes):
                     save_png(os.path.join(DST, nat, name + ".png"), cut_sprite(img, b, name in OPEN))
                 print(f"  {nat} végétation : {len(boxes)} éléments")
         sol = os.path.join(SRC, nat + "_sol.png")

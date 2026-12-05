@@ -1,7 +1,7 @@
 {
   "zone": "brasier_cendres",
   "stem": "brasier_cendres_peint",
-  "image": "../../../../prompts_sprites/biome_cendres.png",
+  "image": "../../../../prompts_sprites/biomes/cendres.png",
   "out_dir": "assets/boards/cendres_peint",
   "px_per_m": 50.0,
   "pitch_deg": 36.87,

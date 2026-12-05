@@ -92,12 +92,12 @@ xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibilit
 | Montagne | `cimes` | Cristaux | `cristaux` |
 | Vents | `vents` | Rouages | `rouages` |
 
-Les éléments sont redécoupés depuis les planches `prompts_sprites/biome_<nation>_elements.png` par
+Les éléments sont redécoupés depuis les planches `prompts_sprites/elements/<nation>.png` par
 `tools/decor_nations.py` (renommage par rôle, fond uni de la planche retiré, reflets clairs gardés opaques, halos
 lumineux en fondu). Les planches ne sont pas copiées dans le jeu ; les PNG sont importés en WebP avec perte
 (≈ 20 Mo → 4 Mo dans l'APK). Familles → rôles : `AdvIsoWorld.NATION_FAMILY`, largeurs : `ROLE_WIDTH`.
 
-### Planches « végétation » et « sol » (`prompts_sprites/decors.2/<nation>_vegetation.png`, `<nation>_sol.png`)
+### Planches « végétation » et « sol » (`prompts_sprites/decors/<nation>_vegetation.png`, `<nation>_sol.png`)
 
 Découpées par `tools/decor_planches.py` (grille 5 × 5 et 4 × 4 sur fond blanc) :
 
@@ -110,9 +110,9 @@ Découpées par `tools/decor_planches.py` (grille 5 × 5 et 4 × 4 sur fond blan
   posées à plat sur le sol peint (`AdvIsoWorld.build_decals`) : herbes, trèfles, mousse, pâquerettes… dans les prés,
   terre, cailloux, pavés sur les sentiers, racines au pied des obstacles, sillons à côté des champs.
 
-Intégrées pour l'instant : Sylvestre et Brasier (`python3 tools/decor_planches.py sylvestre brasier`) ; les
-autres Nations s'ajoutent en lançant l'outil avec leur nom. Les Terres de Cendre restant une île peinte en vue
-Iso, les éléments du Brasier n'y apparaissent pas encore.
+Les 10 Nations sont intégrées (`python3 tools/decor_planches.py [nation…]`). Quand le générateur a sauté ou
+permuté des objets, l'ordre réel de la planche est noté dans `VEG_ORDER` (Cimes, Ombres). Les Terres de Cendre
+restant une île peinte en vue Iso, les éléments du Brasier n'y apparaissent pas encore.
 
 ## Contraste du combat (façon Wakfu)
 
@@ -147,7 +147,7 @@ Chantiers suivants : `TODO.md`, section « Vue Iso (bêta) ».
 
 Une Nation peut remplacer sa carte générée par **une île peinte** (illustration isométrique), seulement dans la
 vue Iso (`BoardArt.PAINTED_BOARDS`, planche `data/boards/<zone>_peint.json`). Première île : les Terres de Cendre,
-d'après `prompts_sprites/biome_cendres.png`.
+d'après `prompts_sprites/biomes/cendres.png`.
 
 - **Sol** : l'illustration détourée (fond blanc transparent), reprojetée sur le sol. La caméra prend l'inclinaison
   de l'illustration (36,87° ici) : vue de la caméra, l'image est exactement celle qui a été peinte, falaises comprises.

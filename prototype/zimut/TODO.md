@@ -50,7 +50,8 @@ peaufinées avant d'en créer d'autres.
 - [x] Planches « végétation » et « sol » de la Sylvestre et du Brasier : champs autour des hameaux, taches de sol.
 - [x] Contraste du plateau en combat (décor assombri au-dehors, éléments qui masquent le plateau ajourés).
 - [x] Passages entre Nations visibles (trouée devant les portes, arche sur les sentiers de l'île peinte, carte).
-- [ ] Découper les planches « végétation »/« sol » des 8 autres Nations (`tools/decor_planches.py <nation>`).
+- [x] Planches « végétation »/« sol » des 8 autres Nations découpées et intégrées.
+- [x] `prompts_sprites/` rangé (biomes, elements, decors, planches, notes).
 - [ ] Cendres : utiliser les éléments du Brasier (île peinte aujourd'hui) ; ponts et escaliers posés sur le relief.
 - [ ] Monstres 3D par espèce (aujourd'hui : lutin, yeti ou harpie selon le biome, quel que soit le nom du groupe).
 - [ ] Équipe visible qui suit le héros (modèles 3D des autres membres).
