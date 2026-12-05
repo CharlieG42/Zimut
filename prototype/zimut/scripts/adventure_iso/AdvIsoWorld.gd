@@ -32,7 +32,26 @@ const TILESET := {
 ## sentiers posés tuile par tuile. Les biomes absents gardent les tuiles des combats.
 const TILESET_WK := {
 	"Forêt": ["sylvestre_wk_herbe_1", "sylvestre_wk_herbe_2", "sylvestre_wk_herbe_fleurs", "sylvestre_wk_herbe_3",
-		"sylvestre_wk_herbe_1", "sylvestre_wk_herbe_2", "sylvestre_wk_paves_1", "sylvestre_wk_paves_2", "sylvestre_wk_paves_herbe"],
+		"rouages_wk_herbe_fleurs", "sylvestre_wk_herbe_2", "sylvestre_wk_paves_1", "sylvestre_wk_paves_2", "sylvestre_wk_paves_herbe"],
+	# Mélanges entre Nations : un sol voisin donne de la variété quand il se marie bien (voir AVENTURE_ISO.md).
+	"Brasier": ["brasier_wk_herbe_1", "brasier_wk_herbe_2", "brasier_wk_herbe_fleurs", "brasier_wk_herbe_3",
+		"brasier_wk_herbe_haute_1", "brasier_wk_herbe_1", "brasier_wk_paves_1", "brasier_wk_paves_2", "brasier_wk_paves_herbe"],
+	"Brumes": ["brumes_wk_herbe_1", "brumes_wk_herbe_2", "brumes_wk_herbe_fleurs", "brumes_wk_herbe_3",
+		"brumes_wk_mousse", "brumes_wk_herbe_1", "brumes_wk_paves_1", "brumes_wk_paves_2", "brumes_wk_dalles"],
+	"Montagne": ["cimes_wk_herbe_1", "cimes_wk_herbe_2", "cimes_wk_herbe_fleurs", "cimes_wk_herbe_3",
+		"cimes_wk_herbe_1", "cimes_wk_mousse", "cimes_wk_paves_1", "cimes_wk_paves_2", "cimes_wk_paves_herbe"],
+	"Vents": ["vents_wk_herbe_1", "vents_wk_herbe_2", "vents_wk_herbe_fleurs", "vents_wk_herbe_3",
+		"vents_wk_herbe_1", "vents_wk_mousse", "vents_wk_paves_1", "vents_wk_paves_2", "vents_wk_paves_herbe"],
+	"Ombres": ["ombres_wk_herbe_1", "ombres_wk_herbe_2", "ombres_wk_herbe_fleurs", "ombres_wk_herbe_3",
+		"ombres_wk_herbe_1", "ombres_wk_herbe_2", "ombres_wk_paves_1", "ombres_wk_paves_2", "ombres_wk_dalles"],
+	"Désert": ["sables_wk_herbe_1", "sables_wk_herbe_2", "sables_wk_herbe_fleurs", "sables_wk_herbe_3",
+		"sables_wk_herbe_1", "marees_wk_terre_cailloux", "sables_wk_paves_1", "sables_wk_paves_2", "sables_wk_paves_herbe"],
+	"Marées": ["marees_wk_herbe_1", "marees_wk_herbe_2", "marees_wk_herbe_fleurs", "sables_wk_herbe_3",
+		"marees_wk_sable", "marees_wk_herbe_3", "marees_wk_paves_1", "marees_wk_paves_2", "marees_wk_paves_herbe"],
+	"Cristaux": ["cristaux_wk_herbe_1", "cristaux_wk_herbe_2", "cristaux_wk_herbe_fleurs", "cristaux_wk_herbe_3",
+		"cristaux_wk_mousse", "cristaux_wk_herbe_1", "cristaux_wk_paves_1", "cristaux_wk_paves_2", "cristaux_wk_dalles"],
+	"Rouages": ["rouages_wk_herbe_1", "rouages_wk_herbe_2", "rouages_wk_herbe_fleurs", "rouages_wk_herbe_3",
+		"sylvestre_wk_herbe_1", "rouages_wk_herbe_2", "rouages_wk_paves_1", "rouages_wk_paves_2", "rouages_wk_paves_herbe"],
 }
 ## Tuiles « façon Wakfu » d'un biome : TILESET_WK, sinon les tuiles <dossier>_wk_* découpées par
 ## tools/sol_tuiles.py si elles existent (6 sols + 3 chemins) ; [] = tuiles des combats.
@@ -540,6 +559,18 @@ void layer(vec2 s, vec2 dx, vec2 dy, float salt, out vec3 grass, out vec3 sand, 
 	w = a * a * a + 0.0001;
 }
 
+// Sol net : les variantes forment des zones (bruit lent) au lieu d'un damier ; fleurs et détails en touches rares.
+float pick_zone(vec2 cell) {
+	float n = texture(noise, (cell + 0.5) * step_m * 0.018 + vec2(0.61, 0.27)).r;
+	float h = hash(cell + vec2(3.0, 11.0));
+	if (h < 0.05) { return 2.0; }                 // tuile fleurie
+	if (h < 0.09) { return 5.0; }
+	if (n < 0.40) { return 0.0; }
+	if (n < 0.56) { return 1.0; }
+	if (n < 0.70) { return 3.0; }
+	return 4.0;                                   // zone d'un sol voisin (mélange entre Nations)
+}
+
 vec3 crisp_ground(vec2 s, vec2 dx, vec2 dy, float t) {
 	vec2 cell = floor(s);
 	vec2 f = s - cell;
@@ -549,7 +580,7 @@ vec3 crisp_ground(vec2 s, vec2 dx, vec2 dy, float t) {
 	float pv = m.r + (hash(cell + vec2(5.0, 9.0)) - 0.5) * 0.22;
 	bool path = pv > 0.5;
 	vec3 col = path ? tile(6.0 + floor(hash(cell + vec2(17.0, 3.0)) * 2.99), f, dx, dy)
-		: tile(pick_grass(hash(cell)), f, dx, dy);
+		: tile(pick_zone(cell), f, dx, dy);
 	// léger liseré d'herbe surélevée sur le bord des pavés voisins de l'herbe
 	if (path) {
 		vec2 e = min(f, 1.0 - f);
@@ -826,7 +857,9 @@ static func _image(path: String) -> Image:
 
 ## Chemin d'un sprite de décor : « dossier/rôle » (ex. « brasier/arbre »), ou un nom seul = la Sylve.
 static func decor_path(name: String) -> String:
-	return DECOR_ROOT + (name if name.contains("/") else "sylve/" + name) + ".png"
+	var base: String = DECOR_ROOT + (name if name.contains("/") else "sylve/" + name)
+	# éléments « façon Wakfu » enregistrés en WebP (dépôt léger), les plus anciens en PNG
+	return base + ".webp" if ResourceLoader.exists(base + ".webp") else base + ".png"
 
 
 ## Images possibles d'une famille de décor dans un biome : [[image, largeur], …]. Éléments de la nation du

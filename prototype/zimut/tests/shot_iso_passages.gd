@@ -13,6 +13,7 @@ func _shot(zone: String, cell: Vector2i, out: String, name: String, with_map: bo
 	pm.rebuild_team(data, ["Sylvain", "Chasseur", "Tank"])
 	data["campaign_mode"] = "adventure"
 	data["adventure_view"] = "iso"
+	data["iso_peint"] = true
 	var adv: Dictionary = pm.adventure_state(data)
 	adv["zone"] = zone
 	adv["hero_pos"] = [cell.x, cell.y]

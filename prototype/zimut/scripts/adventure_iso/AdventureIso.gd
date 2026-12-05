@@ -122,6 +122,29 @@ func _build_hud() -> void:
 	tag.position = Vector2(26, 116)
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_zone_label.get_parent().add_child(tag)
+	# Zone qui a aussi une île peinte à la main (Terres de Cendre) : on choisit son rendu.
+	if BoardArt.PAINTED_BOARDS.has(zone_id):
+		var pb := Button.new()
+		pb.text = "🗺  Carte dessinée" if BoardArt.painted_iso(zone_id) else "🎨  Île peinte"
+		pb.tooltip_text = "Basculer entre l'île peinte à la main et la carte dessinée façon Wakfu"
+		pb.add_theme_font_size_override("font_size", 16)
+		pb.position = Vector2(26, 148)
+		pb.pressed.connect(_toggle_painted)
+		pb.name = "PaintedToggle"
+		_zone_label.get_parent().add_child(pb)
+
+
+## Île peinte ↔ carte dessinée (même zone, même sauvegarde) ; le héros repart du départ de la zone.
+func _toggle_painted() -> void:
+	var save: Dictionary = GameManager.active_save
+	save["iso_peint"] = not bool(save.get("iso_peint", false))
+	manager.state.erase("pos3d")
+	manager.state.erase("pos3d_zone")
+	manager.state["hero_pos"] = (ProgressionManager.ADVENTURE_ZONES[zone_id]["start"] as Array).duplicate()
+	explorer = null
+	manager.persist()
+	BoardArt._stem_cache.clear()
+	get_tree().reload_current_scene()
 
 
 ## Toucher (ou clic gauche) sur le sol : s'y rendre. Deux doigts : zoom. Molette : zoom.

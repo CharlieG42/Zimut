@@ -30,6 +30,7 @@ ORDER = ["herbe_1", "herbe_2", "herbe_3", "herbe_fleurs",
          "eau_reflets", "herbe_haute_1", "herbe_haute_2", "mousse"]
 TW, TH = 256, 128
 HARMONY = 0.8
+FLATTEN = 0.9
 
 
 def top_face(img: np.ndarray, box) -> np.ndarray:
@@ -45,7 +46,7 @@ def top_face(img: np.ndarray, box) -> np.ndarray:
     yr = np.median(ys[xs >= right - 2])
     cy = (yl + yr) / 2.0
     hh = cy - top
-    k = 0.97                                  # on rentre d'un rien : herbes qui dépassent, liseré
+    k = 0.92                                  # on rentre : herbes qui dépassent, liseré sombre du bord
     # échantillonnage direct : pixel (u, v) de la tuile -> point du losange source
     u, v = np.meshgrid(np.arange(TW, dtype=np.float32), np.arange(TH, dtype=np.float32))
     mx = (cx + (u - TW / 2.0) / (TW / 2.0) * hw * k).astype(np.float32)
@@ -61,17 +62,27 @@ def main(nation: str = "sylvestre", planche: str = "") -> None:
     raw = None
     for path in paths:
         raw = cv2.imread(path) if os.path.exists(path) else None
-        if raw is not None and len(dp.grid_boxes(cv2.cvtColor(raw, cv2.COLOR_BGR2RGB), 4)) == len(ORDER):
+        if raw is not None and len(dp.grid_cells(dp.strip_lines(cv2.cvtColor(raw, cv2.COLOR_BGR2RGB)), 4)) == len(ORDER):
             break
         raw = None                    # illisible (fichier abîmé à l'envoi) ou grille incomplète : suivant
     if raw is None:
         sys.exit("aucune planche lisible pour " + nation)
     print("  planche : " + os.path.basename(path))
-    img = cv2.cvtColor(raw, cv2.COLOR_BGR2RGB)
-    boxes = dp.grid_boxes(img, 4)
-    if len(boxes) != len(ORDER):
-        sys.exit(f"{len(boxes)} tuiles trouvées au lieu de {len(ORDER)}")
-    tiles = {name: top_face(img, b) for name, b in zip(ORDER, boxes)}
+    img = dp.strip_lines(cv2.cvtColor(raw, cv2.COLOR_BGR2RGB))
+    cells = dp.find_objects(img, 4, len(ORDER))
+    tiles = {ORDER[k]: top_face(img, b) for k, b in cells.items()}
+    # Dégradé interne d'une tuile (bord éclairé d'un côté) : une fois répétée, elle ferait des rayures. On retire la
+    # composante lente (flou large, normalisé par l'alpha) en gardant la couleur moyenne et le détail.
+    for name in list(tiles):
+        t = tiles[name].astype(np.float32)
+        a = t[..., 3:4] / 255.0
+        sig = TW / 5.0
+        num = cv2.GaussianBlur(t[..., :3] * a, (0, 0), sig)
+        den = cv2.GaussianBlur(a, (0, 0), sig)[..., None] + 1e-4
+        low = num / den
+        mean = (t[..., :3] * a).sum(axis=(0, 1)) / max(1.0, a.sum())
+        t[..., :3] = np.clip(t[..., :3] - (low - mean) * FLATTEN, 0, 255)
+        tiles[name] = t.astype(np.uint8)
     # Familles harmonisées : les variantes gardent leur dessin mais se rapprochent de la teinte moyenne du groupe
     # (sinon damier visible une fois répétées sur le sol).
     for group in (["herbe_1", "herbe_2", "herbe_3", "herbe_fleurs"], ["paves_1", "paves_2", "paves_herbe"]):
@@ -87,7 +98,7 @@ def main(nation: str = "sylvestre", planche: str = "") -> None:
             tiles[g] = t.astype(np.uint8)
     for name, out in tiles.items():
         cv2.imwrite(os.path.join(DST, f"{nation}_wk_{name}.png"), cv2.cvtColor(out, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_PNG_COMPRESSION, 9])
-    print(f"  {nation} : {len(boxes)} tuiles")
+    print(f"  {nation} : {len(cells)} tuiles")
 
 
 if __name__ == "__main__":

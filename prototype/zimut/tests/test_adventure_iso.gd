@@ -64,7 +64,8 @@ func _run() -> void:
 				missing.append(r)
 		ck(missing.is_empty(), "nation %s (%s) : éléments de base présents %s" % [nat, biome, str(missing)])
 		var trees: Array = IW.decor_choices(biome, "tree")
-		ck(not trees.is_empty() and String(trees[0][0]).begins_with(nat + "/"), "%s : arbres de la nation" % biome)
+		ck(not trees.is_empty() and String(trees[0][0]).begins_with(IW.nation_dir(biome) + "/"), "%s : arbres de la nation (%s)" % [biome, IW.nation_dir(biome)])
+		ck(IW.nation_dir(biome).ends_with("_wk") and not IW.tileset_wk(biome).is_empty(), "%s : décor et sol façon Wakfu" % biome)
 		ck(not IW.decor_choices(biome, "building").is_empty(), "%s : bâtisses disponibles" % biome)
 	var forest: Array = IW.decor_choices("Forêt", "tree")
 	var has_sylve: bool = false
@@ -133,7 +134,8 @@ func _run() -> void:
 	for kk: String in ["1,1", "2,3", "5,8", "9,4", "13,2", "7,7", "3,9", "11,11"]:
 		closed_ok = closed_ok or IW.dungeon_entry("Forêt", kk, false, true).ends_with("_ferme")
 	ck(closed_ok, "donjon verrouillé : version fermée")
-	ck(IW.dungeon_entry("Marées", "12,7", false, false) == "", "Nation sans planche donjons : marqueur habituel")
+	ck(IW.dungeon_entry("Donjon", "12,7", false, false) == "", "zone sans planche donjons : marqueur habituel")
+	ck(IW.dungeon_entry("Brasier", "12,7", true, false) == "brasier_wk/donjon_forteresse", "Brasier : forteresse volcanique")
 
 	# Sol « façon Wakfu » de la Sylve : tuiles de la planche sols, sol net.
 	ck(IW.TILESET_WK.has("Forêt") and ResourceLoader.exists("res://assets/sprites/tiles/sylvestre_wk_herbe_1.png"), "tuiles de sol façon Wakfu de la Sylve")

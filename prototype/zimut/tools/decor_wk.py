@@ -79,6 +79,19 @@ def recolor_stone(rgba: np.ndarray) -> np.ndarray:
     out[..., :3] = np.where(pink[..., None], rgb, rgba[..., :3])
     return out
 UP = 2.0
+# Planches dont les objets sont posés sur un losange au trait fin (contour seul) : on efface ce trait.
+THIN_FIX = {("ombres", "sites"), ("marees", "sites"), ("marees", "grands_batiments")}
+
+
+def remove_thin(rgba: np.ndarray) -> np.ndarray:
+    """Retire les traits fins (≤ 4 px) détachés de la masse de l'objet : contour d'un losange de sol, étiquette."""
+    a = rgba[..., 3]
+    solid = cv2.morphologyEx((a > 40).astype(np.uint8), cv2.MORPH_OPEN, np.ones((6, 6), np.uint8))
+    keep = cv2.dilate(solid, np.ones((5, 5), np.uint8)) > 0
+    out = rgba.copy()
+    out[..., 3] = np.where(keep, a, 0)
+    ys, xs = np.nonzero(out[..., 3] > 8)
+    return out[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 
 def find(nation: str, kind: str) -> str:
@@ -106,7 +119,12 @@ def enlarge(rgba: np.ndarray) -> np.ndarray:
 NO_PAD = {"rocher_mousse", "potager"}
 
 
-def remove_pad(rgba: np.ndarray) -> np.ndarray:
+# Nations dont la végétation repose sur une petite plaque grise (et non beige)
+PAD_GREY = {"ombres"}
+NO_PAD_GREY = {"ble", "rocher_mousse", "potager", "meule", "haie"}
+
+
+def remove_pad(rgba: np.ndarray, grey: bool = False) -> np.ndarray:
     """Plaque de sol beige sous le pied : pixels beige clair peu saturés dans le bas de l'image, reliés au bord
     transparent, rendus transparents ; on nettoie ensuite le liseré sombre resté seul."""
     h = rgba.shape[0]
@@ -115,6 +133,8 @@ def remove_pad(rgba: np.ndarray) -> np.ndarray:
     zone = np.zeros(rgba.shape[:2], bool)
     zone[int(h * 0.68):] = True
     beige = zone & (hue > 20) & (hue < 55) & (sat > 0.08) & (sat < 0.48) & (val > 0.68) & (rgba[..., 3] > 0)
+    if grey:
+        beige |= zone & (sat < 0.12) & (val > 0.55) & (val < 0.92) & (rgba[..., 3] > 0)
     if beige.sum() < 30:
         return rgba
     out = rgba.copy()
@@ -146,19 +166,25 @@ def main(nation: str = "sylvestre", out_dir: str = "") -> None:
         if not path:
             continue
         done.add(base)
-        img = cv2.cvtColor(cv2.imread(path), cv2.COLOR_BGR2RGB)
-        boxes = dp.grid_boxes(img, grid)
-        if len(boxes) != len(names):
-            print(f"  {nation} {kind} : {len(boxes)} objets au lieu de {len(names)} — ignorée")
+        img = dp.strip_lines(cv2.cvtColor(cv2.imread(path), cv2.COLOR_BGR2RGB))
+        cells = dp.find_objects(img, grid, len(names))
+        if len(cells) < len(names) * 0.75:
+            print(f"  {nation} {kind} : {len(cells)} objets seulement — ignorée")
             continue
-        for name, b in zip(names, boxes):
+        missing = [names[k] for k in range(len(names)) if k not in cells]
+        for k, b in sorted(cells.items()):
+            if k >= len(names):
+                continue
+            name = names[k]
             sp = dp.cut_sprite(img, b, name in OPEN)
+            if (nation, base if base != "elements" else "village") in THIN_FIX or (nation, kind) in THIN_FIX:
+                sp = remove_thin(sp)
             if base == "vegetation" and name not in NO_PAD:
-                sp = remove_pad(sp)
+                sp = remove_pad(sp, nation in PAD_GREY and name not in NO_PAD_GREY)
             if name in RECOLOR:
                 sp = recolor_stone(sp)
-            dp.save_png(os.path.join(out, name + ".png"), enlarge(sp))
-        print(f"  {nation} {kind} : {len(boxes)} éléments -> {os.path.relpath(out, ROOT)}")
+            dp.save_png(os.path.join(out, name + ".webp"), enlarge(sp))
+        print(f"  {nation} {kind} : {len(cells)} éléments -> {os.path.relpath(out, ROOT)}" + (f" (absents : {', '.join(missing)})" if missing else ""))
     for kind in KINDS:
         if not any(kind.startswith(d) or (kind in ("village", "elements") and d == "elements") for d in done):
             print(f"  {nation} {kind} : planche absente ou illisible")
