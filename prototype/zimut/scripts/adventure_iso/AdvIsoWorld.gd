@@ -53,7 +53,7 @@ const DECOR := {
 }
 ## Biome d'Aventure -> dossier des éléments de sa nation (assets/sprites/decor/<dossier>/).
 const NATION_DIR := {
-	"Forêt": "sylvestre", "Brasier": "brasier", "Brumes": "brumes", "Montagne": "cimes", "Vents": "vents",
+	"Forêt": "sylve_wk", "Brasier": "brasier", "Brumes": "brumes", "Montagne": "cimes", "Vents": "vents",
 	"Ombres": "ombres", "Désert": "sables", "Marées": "marees", "Cristaux": "cristaux", "Rouages": "rouages",
 }
 ## Rôle d'un élément de nation -> largeur en mètres (une case = 3 m).
@@ -67,7 +67,7 @@ const ROLE_WIDTH := {
 	"arbre_3": 3.2, "arbre_4": 3.1, "arbre_5": 2.9, "arbre_6": 3.0, "sapin": 2.3, "sapin_2": 2.3, "saule": 3.2,
 	"arbre_ancien": 3.6, "buisson_2": 2.0, "buisson_3": 2.0, "buisson_4": 1.9, "haie": 2.6, "ble": 2.8, "soja": 2.8,
 	"mais": 2.8, "potager": 2.7, "meule": 1.9, "cloture": 2.4, "epouvantail": 1.5, "herbe_2": 1.0, "herbe_3": 1.0,
-	"fougeres": 1.3, "fleurs_champs": 1.1, "rocher_mousse": 2.2, "souche_champignons": 1.9, "sapin_3": 2.3, "cairn": 1.6,
+	"fougeres": 1.3, "fleurs_champs": 1.1, "rocher_mousse": 2.2, "souche_champignons": 1.9, "sapin_3": 2.3, "cairn": 1.6, "maison_2": 4.0, "caisses": 1.6,
 }
 ## Familles de décor -> rôles de la nation (un rôle répété pèse davantage ; ceux qui manquent sont ignorés).
 const NATION_FAMILY := {
@@ -76,10 +76,10 @@ const NATION_FAMILY := {
 	"bush": ["buisson", "buisson_2", "buisson_3", "buisson_4"], "stump": ["tronc", "rocher", "souche_champignons"],
 	"ruin": ["arche", "borne", "escalier", "statue", "rocher_2", "cairn"],
 	"log": ["tronc"], "crystal": ["cristaux", "eclat"], "flowers": ["fleur", "fleurs_champs"],
-	"grass": ["herbe", "herbe_2", "herbe_3", "herbe", "fougeres"], "mushrooms": ["champignons"],
+	"grass": ["herbe", "herbe_2", "herbe_3", "herbe", "fougeres"], "mushrooms": ["champignons", "champignons", "souche_champignons", "fleur", "fougeres"],
 	"farm": ["ble", "potager", "soja", "meule", "mais", "cloture", "epouvantail", "haie"],
-	"building": ["maison", "tour", "dome", "forge", "maison", "echoppe", "tour_2", "mausolee", "souche", "puits", "fontaine", "grotte"],
-	"prop": ["lanterne", "banniere", "chariot", "statue", "statue_2", "borne"],
+	"building": ["maison", "tour", "dome", "forge", "maison_2", "echoppe", "tour_2", "mausolee", "souche", "puits", "fontaine", "grotte"],
+	"prop": ["lanterne", "banniere", "chariot", "statue", "statue_2", "borne", "caisses"],
 }
 ## Autour d'un lieu (case d'intérêt), les obstacles à cette distance (en cases) deviennent des bâtisses.
 const HAMLET_RADIUS := 3
@@ -800,7 +800,7 @@ static func decor_choices(biome: String, fam: String) -> Array:
 			var name: String = nat + "/" + role
 			if ResourceLoader.exists(decor_path(name)):
 				out.append([name, float(ROLE_WIDTH.get(role, 2.0))])
-	if biome == "Forêt" or nat == "" or out.is_empty():
+	if (biome == "Forêt" and not nat.ends_with("_wk")) or nat == "" or out.is_empty():
 		out.append_array(DECOR.get(fam, []) as Array)
 	if out.is_empty():
 		out = DECOR["grass"]
@@ -966,6 +966,8 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 		mat.set_shader_parameter("tex", decor_texture(key2))
 		# les petites plantes ne masquent personne : pas d'ajourage
 		var leaf: String = key2.get_file()
+		if key2.contains("_wk/"):
+			mat.set_shader_parameter("outline", 1.0)   # éléments dessinés façon Wakfu : déjà encrés
 		var small: bool = leaf.begins_with("grass") or leaf.begins_with("flower") or leaf.begins_with("herbe") or leaf.begins_with("fleur") or leaf == "fougeres"
 		mat.set_shader_parameter("fade_radius", 0.0 if small else 1.2)
 		decor_materials.append(mat)
