@@ -37,6 +37,7 @@ func _ready() -> void:
 		get_tree().change_scene_to_file("res://scenes/SaveSlots.tscn")
 		return
 	_rng.randomize()
+	AdvIsoWorld.set_arena_strength(0.0)      # retour de combat : plus de contraste de plateau
 	save["adventure_view"] = VIEW     # avant le chargement : les planches 2D ne sont actives que dans la carte 2D
 	manager = Node.new()
 	manager.set_script(load("res://scripts/AdventureManager.gd"))
@@ -296,6 +297,14 @@ func _make_poi_node(key: String, poi: Dictionary) -> void:
 		sub = "\n" + String(_dungeon_info(poi)["short"])
 	elif poi.has("level") and kind != "exit":
 		sub = "\nniv. %d" % int(poi["level"])
+	if kind == "exit":
+		# Passage vers une autre Nation : une vraie arche (voile vert), bien visible dans la peinture.
+		var arch: Node3D = Adv3DActors.make_gate("N", "", true)
+		arch.rotation.y = AdvIsoWorld.CAM_YAW
+		node.add_child(arch)
+		var to_name: String = String((ProgressionManager.ADVENTURE_ZONES.get(String(poi.get("to", "")), {}) as Dictionary).get("name", ""))
+		if to_name != "":
+			sub = "\n➜ " + to_name
 	lbl.text = String(poi.get("name", "Lieu")) + sub
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.no_depth_test = true
@@ -305,7 +314,7 @@ func _make_poi_node(key: String, poi: Dictionary) -> void:
 	lbl.outline_size = 10
 	lbl.modulate = col
 	lbl.outline_modulate = Color(0.05, 0.02, 0.06, 0.95)
-	lbl.position = Vector3(0.0, 1.6, 0.0)
+	lbl.position = Vector3(0.0, 3.4 if kind == "exit" else 1.6, 0.0)
 	node.add_child(lbl)
 	node.position = Adv3DWorld.cell_center(AdventureTerrain.parse(key))
 	world_root.add_child(node)
@@ -526,6 +535,8 @@ func _light_arena(center: Vector3) -> void:
 	add_child(root)
 	var half: float = IsoGridView.STEP
 	var c0 := Vector2i(roundi(center.x / half), roundi(center.z / half))
+	AdvIsoWorld.set_arena(float(c0.x - 5) * half, float(c0.y - 5) * half, float(c0.x + 5) * half, float(c0.y + 5) * half)
+	create_tween().tween_method(AdvIsoWorld.set_arena_strength, 0.0, 1.0, 0.45)
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(half * 0.92, half * 0.92)
 	for gz: int in range(10):

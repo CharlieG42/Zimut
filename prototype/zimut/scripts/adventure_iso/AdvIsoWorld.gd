@@ -57,19 +57,31 @@ const ROLE_WIDTH := {
 	"tour_2": 2.7, "dome": 3.2, "forge": 3.1, "mausolee": 3.0, "echoppe": 3.0, "puits": 2.0, "fontaine": 2.7,
 	"statue": 1.6, "statue_2": 1.6, "lanterne": 0.85, "banniere": 1.0, "borne": 1.0, "pont": 3.0, "escalier": 2.3,
 	"grotte": 3.2, "portail": 2.6, "arche": 2.6, "chariot": 2.2,
+	# planches « végétation »
+	"arbre_3": 3.2, "arbre_4": 3.1, "arbre_5": 2.9, "arbre_6": 3.0, "sapin": 2.3, "sapin_2": 2.3, "saule": 3.2,
+	"arbre_ancien": 3.6, "buisson_2": 2.0, "buisson_3": 2.0, "buisson_4": 1.9, "haie": 2.6, "ble": 2.8, "soja": 2.8,
+	"mais": 2.8, "potager": 2.7, "meule": 1.9, "cloture": 2.4, "epouvantail": 1.5, "herbe_2": 1.0, "herbe_3": 1.0,
+	"fougeres": 1.3, "fleurs_champs": 1.1, "rocher_mousse": 2.2, "souche_champignons": 1.9,
 }
 ## Familles de décor -> rôles de la nation (un rôle répété pèse davantage ; ceux qui manquent sont ignorés).
 const NATION_FAMILY := {
-	"tree": ["arbre", "arbre", "arbre_2"], "pine": ["arbre", "arbre_2"], "rock": ["rocher", "rocher", "rocher_2"],
-	"bush": ["buisson"], "stump": ["tronc", "rocher"], "ruin": ["arche", "borne", "escalier", "statue", "rocher_2"],
-	"log": ["tronc"], "crystal": ["cristaux", "eclat"], "flowers": ["fleur"], "grass": ["herbe"],
-	"mushrooms": ["champignons"],
+	"tree": ["arbre", "arbre", "arbre_2", "arbre_3", "arbre_4", "arbre_5", "arbre_6", "saule", "arbre_ancien"],
+	"pine": ["sapin", "sapin_2", "arbre", "arbre_2"], "rock": ["rocher", "rocher", "rocher_2", "rocher_mousse"],
+	"bush": ["buisson", "buisson_2", "buisson_3", "buisson_4"], "stump": ["tronc", "rocher", "souche_champignons"],
+	"ruin": ["arche", "borne", "escalier", "statue", "rocher_2"],
+	"log": ["tronc"], "crystal": ["cristaux", "eclat"], "flowers": ["fleur", "fleurs_champs"],
+	"grass": ["herbe", "herbe_2", "herbe_3", "herbe", "fougeres"], "mushrooms": ["champignons"],
+	"farm": ["ble", "potager", "soja", "meule", "mais", "cloture", "epouvantail", "haie"],
 	"building": ["maison", "tour", "dome", "forge", "maison", "echoppe", "tour_2", "mausolee", "souche", "puits", "fontaine", "grotte"],
 	"prop": ["lanterne", "banniere", "chariot", "statue", "statue_2", "borne"],
 }
 ## Autour d'un lieu (case d'intérêt), les obstacles à cette distance (en cases) deviennent des bâtisses.
 const HAMLET_RADIUS := 3
 const HAMLET_MAX := 4
+## Puis, autour du hameau, ce nombre d'obstacles devient champs, meules et clôtures (si la Nation en a).
+const FARM_MAX := 4
+## Demi-largeur (en cases) de la trouée sans arbres autour d'une porte vers une autre Nation.
+const GATE_GAP := 2
 ## Clés d'obstacles d'AdventureTerrain (deux jeux selon le réglage « iso » de la Sylve) -> famille de décor.
 const OBSTACLE_FAMILY := {
 	"tree": "tree", "big_tree": "tree", "pine": "pine", "rock": "rock", "rock_snow": "rock", "hedge": "bush",
@@ -86,6 +98,26 @@ uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 focus[8];                          // positions (monde) des personnages à dégager
 uniform int focus_count = 0;
 uniform float fade_radius = 1.2;                // rayon (m, plan de l'écran) de la zone ajourée
+varying vec3 foot;
+global uniform vec4 iso_arena;
+global uniform float iso_arena_on;
+// Contraste du combat (façon Wakfu) : 0 dans le plateau, 1 au-dehors (bord doux).
+float arena_out(vec2 p) {
+	vec2 d = max(iso_arena.xy - p, p - iso_arena.zw);
+	return smoothstep(-0.15, 1.1, max(d.x, d.y));
+}
+vec3 arena_dim(vec3 col, vec2 p) {
+	if (iso_arena_on <= 0.001) { return col; }
+	float ao = arena_out(p) * iso_arena_on;
+	float l = dot(col, vec3(0.299, 0.587, 0.114));
+	vec3 dim = mix(vec3(l), col, 0.38) * vec3(0.46, 0.48, 0.56);
+	return mix(col * (1.0 + 0.05 * iso_arena_on), dim, ao);
+}
+varying vec3 cpos;
+void vertex() {
+	foot = MODEL_MATRIX[3].xyz;                  // pied de la carte (instance)
+	cpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
 const float BAYER[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 void fragment() {
 	// léger biais de mipmap : sprites plus nets une fois réduits par la caméra
@@ -100,12 +132,19 @@ void fragment() {
 			fade = max(fade, 1.0 - smoothstep(fade_radius * 0.55, fade_radius, length(dd)));
 		}
 	}
+	// Combat : toute partie d'un grand élément qui, vue de la caméra, recouvre le plateau s'ajoure
+	// (on suit le rayon de vue jusqu'au sol et on regarde s'il tombe dans le plateau).
+	if (iso_arena_on > 0.001 && fade_radius > 0.0) {
+		vec3 fwd = -INV_VIEW_MATRIX[2].xyz;
+		vec2 g = cpos.xz - fwd.xz * (cpos.y / min(fwd.y, -0.05));
+		fade = max(fade, 0.66 * iso_arena_on * (1.0 - smoothstep(-0.6, 0.4, max(max(iso_arena.x - g.x, g.x - iso_arena.z), max(iso_arena.y - g.y, g.y - iso_arena.w)))));
+	}
 	if (fade > 0.0) {
 		// trame ordonnée 4 × 4, plus dense au centre : effet de transparence sans tri des sprites
 		ivec2 q = ivec2(FRAGCOORD.xy) % 4;
 		if (BAYER[q.y * 4 + q.x] / 16.0 < fade * 0.72) { discard; }
 	}
-	ALBEDO = c.rgb;
+	ALBEDO = arena_dim(c.rgb, foot.xz);
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
 	ALPHA_ANTIALIASING_EDGE = 0.3;
@@ -132,6 +171,7 @@ static func build(zone_id: String) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi(zone_id.hash()) + 77031
 	root.add_child(_build_ground(t, rng))
+	root.add_child(build_decals(t, rng))
 	root.add_child(_build_decor(t, rng))
 	return root
 
@@ -165,6 +205,49 @@ static func background_for(zone_id: String) -> Variant:
 ## Le sol affiche l'illustration telle quelle vue par la caméra : chaque point (x, z) du sol lit le pixel
 ## px = ox + k(x − z)/√2, py = oy + k·sin(p)(x + z)/√2 (repère de tools/painted_biome.py). Falaises et fond
 ## sont « peints sur le sol » devant l'île : vus de la caméra, ils sont exactement à leur place.
+## Taches de sol (éléments « sol » des Nations) posées à plat, fondues dans le sol peint.
+const DECAL_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float strength = 0.88;
+varying vec3 wpos;
+global uniform vec4 iso_arena;
+global uniform float iso_arena_on;
+// Contraste du combat (façon Wakfu) : 0 dans le plateau, 1 au-dehors (bord doux).
+float arena_out(vec2 p) {
+	vec2 d = max(iso_arena.xy - p, p - iso_arena.zw);
+	return smoothstep(-0.15, 1.1, max(d.x, d.y));
+}
+vec3 arena_dim(vec3 col, vec2 p) {
+	if (iso_arena_on <= 0.001) { return col; }
+	float ao = arena_out(p) * iso_arena_on;
+	float l = dot(col, vec3(0.299, 0.587, 0.114));
+	vec3 dim = mix(vec3(l), col, 0.38) * vec3(0.46, 0.48, 0.56);
+	return mix(col * (1.0 + 0.05 * iso_arena_on), dim, ao);
+}
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec4 c = texture(tex, UV);
+	ALBEDO = arena_dim(c.rgb * 0.95, wpos.xz);
+	ALPHA = c.a * strength;
+}
+"""
+
+
+## Paramètres globaux du contraste de combat (déclarés dans project.godot, [shader_globals]) :
+## iso_arena = plateau [x0, z0, x1, z1] (m), iso_arena_on = intensité 0..1.
+## Plateau de combat mis en valeur : le décor au-dehors s'assombrit et se désature, ce qui le masque s'ajoure.
+static func set_arena(x0: float, z0: float, x1: float, z1: float) -> void:
+	RenderingServer.global_shader_parameter_set(&"iso_arena", Vector4(x0, z0, x1, z1))
+
+
+static func set_arena_strength(v: float) -> void:
+	RenderingServer.global_shader_parameter_set(&"iso_arena_on", clampf(v, 0.0, 1.0))
+
+
 const PAINT_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled;
@@ -175,6 +258,20 @@ uniform float k;
 uniform float sp;
 uniform vec2 o;
 varying vec3 wpos;
+global uniform vec4 iso_arena;
+global uniform float iso_arena_on;
+// Contraste du combat (façon Wakfu) : 0 dans le plateau, 1 au-dehors (bord doux).
+float arena_out(vec2 p) {
+	vec2 d = max(iso_arena.xy - p, p - iso_arena.zw);
+	return smoothstep(-0.15, 1.1, max(d.x, d.y));
+}
+vec3 arena_dim(vec3 col, vec2 p) {
+	if (iso_arena_on <= 0.001) { return col; }
+	float ao = arena_out(p) * iso_arena_on;
+	float l = dot(col, vec3(0.299, 0.587, 0.114));
+	vec3 dim = mix(vec3(l), col, 0.38) * vec3(0.46, 0.48, 0.56);
+	return mix(col * (1.0 + 0.05 * iso_arena_on), dim, ao);
+}
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -184,7 +281,7 @@ void fragment() {
 	vec2 uv = px / size;
 	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { discard; }
 	vec4 c = texture(paint, uv);
-	ALBEDO = c.rgb;
+	ALBEDO = arena_dim(c.rgb, wpos.xz);
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ALPHA_ANTIALIASING_EDGE = 0.3;
@@ -313,6 +410,21 @@ uniform vec3 path_tint = vec3(1.0);
 uniform float sharpen = 0.65;        // < 1 : mipmap plus fin (finesse du sol)
 uniform float detail = 0.30;         // force du grain fin superposé
 varying vec3 wpos;
+global uniform vec4 iso_arena;
+global uniform float iso_arena_on;
+// Contraste du combat (façon Wakfu) : 0 dans le plateau, 1 au-dehors (bord doux).
+float arena_out(vec2 p) {
+	vec2 d = max(iso_arena.xy - p, p - iso_arena.zw);
+	return smoothstep(-0.15, 1.1, max(d.x, d.y));
+}
+vec3 arena_dim(vec3 col, vec2 p) {
+	if (iso_arena_on <= 0.001) { return col; }
+	float ao = arena_out(p) * iso_arena_on;
+	float l = dot(col, vec3(0.299, 0.587, 0.114));
+	vec3 dim = mix(vec3(l), col, 0.38) * vec3(0.46, 0.48, 0.56);
+	return mix(col * (1.0 + 0.05 * iso_arena_on), dim, ao);
+}
+
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -385,7 +497,7 @@ void fragment() {
 	// contraste local léger : couleurs plus franches
 	float lum = dot(col, vec3(0.299, 0.587, 0.114));
 	col = clamp(mix(vec3(lum), col, 1.08) * 1.02, 0.0, 1.0);
-	ALBEDO = col;
+	ALBEDO = arena_dim(col, wpos.xz);
 }
 """
 const MASK_RES := 4                  # pixels du masque par case
@@ -610,6 +722,17 @@ static func decor_choices(biome: String, fam: String) -> Array:
 	return out
 
 
+## La Nation du biome a-t-elle au moins un élément de cette famille (sans repli sur la Sylve) ?
+static func nation_has(biome: String, fam: String) -> bool:
+	var nat: String = String(NATION_DIR.get(biome, ""))
+	if nat == "":
+		return false
+	for role: String in (NATION_FAMILY.get(fam, []) as Array):
+		if ResourceLoader.exists(decor_path(nat + "/" + role)):
+			return true
+	return false
+
+
 ## Texture d'un sprite de décor, avec mipmaps (sinon scintillement une fois réduit par la caméra).
 static func decor_texture(name: String) -> Texture2D:
 	var key: String = "decor:" + name
@@ -638,6 +761,12 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 	for g: Vector2i in (t["gates"] as Array):
 		keep_clear[g] = true
 	keep_clear[t["start"]] = true
+	# Trouée devant chaque porte : la caméra regarde depuis +x +z, la lisière cacherait l'arche.
+	var gate_gap: Dictionary = {}
+	for g2: Vector2i in (t["gates"] as Array):
+		for dy: int in range(-GATE_GAP, GATE_GAP + 1):
+			for dx: int in range(-GATE_GAP, GATE_GAP + 1):
+				gate_gap[g2 + Vector2i(dx, dy)] = true
 	var hamlet: Dictionary = hamlet_cells(t)
 	var cs: float = Adv3DWorld.CELL
 	for cy: int in range(-RING, size.y + RING):
@@ -645,6 +774,10 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 			var c := Vector2i(cx, cy)
 			var ctr := Vector2((float(cx) + 0.5) * cs, (float(cy) + 0.5) * cs)
 			if not in_zone(t, c):
+				if gate_gap.has(c):
+					if rng.randf() < 0.5:
+						out.append(["grass", ctr.x + rng.randf_range(-1.2, 1.2), ctr.y + rng.randf_range(-1.2, 1.2), rng.randf_range(0.6, 0.85)])
+					continue
 				# Pourtour et vides : forêt serrée (2 arbres par case, quelques rochers et buissons).
 				for k: int in range(2):
 					var fam: String = ["tree", "tree", "pine", "tree", "pine", "bush", "rock"][rng.randi_range(0, 6)]
@@ -700,8 +833,10 @@ static func hamlet_cells(t: Dictionary) -> Dictionary:
 				if obstacles.has(c) and not out.has(c):
 					near.append([absi(dx) + absi(dy), c])
 		near.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]) or (int(a[0]) == int(b[0]) and (a[1] as Vector2i) < (b[1] as Vector2i)))
-		for i: int in range(mini(near.size(), HAMLET_MAX + 1)):
-			out[near[i][1]] = "%s#%d" % ["prop" if i == HAMLET_MAX else "building", pi * 5 + i]
+		var farms: bool = nation_has(String(t["biome"]), "farm")
+		for i: int in range(mini(near.size(), HAMLET_MAX + 1 + (FARM_MAX if farms else 0))):
+			var fam: String = "building" if i < HAMLET_MAX else ("prop" if i == HAMLET_MAX else "farm")
+			out[near[i][1]] = "%s#%d" % [fam, pi * 7 + i]
 	return out
 
 
@@ -745,7 +880,7 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 		mat.set_shader_parameter("tex", decor_texture(key2))
 		# les petites plantes ne masquent personne : pas d'ajourage
 		var leaf: String = key2.get_file()
-		var small: bool = leaf.begins_with("grass") or leaf.begins_with("flower") or leaf in ["herbe", "fleur"]
+		var small: bool = leaf.begins_with("grass") or leaf.begins_with("flower") or leaf.begins_with("herbe") or leaf.begins_with("fleur") or leaf == "fougeres"
 		mat.set_shader_parameter("fade_radius", 0.0 if small else 1.2)
 		decor_materials.append(mat)
 		quad.material = mat
@@ -761,6 +896,102 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mmi)
 	root.add_child(make_shadows(shadows))
+	return root
+
+
+## Taches de sol par contexte (noms des éléments « sol » d'une Nation, répétés = plus fréquents).
+const DECALS_FIELD := ["herbe_1", "herbe_2", "herbe_3", "herbe_1", "trefles", "mousse", "paquerettes", "feuilles", "champignons", "flaque"]
+const DECALS_PATH := ["sentier", "cailloux", "pietine", "sentier", "paves"]
+const DECALS_EDGE := ["racines", "feuilles", "mousse", "champignons"]
+
+
+## Liste des taches de sol à poser : [image, x, z, taille (m), lacet]. Vide si la Nation n'a pas de planche « sol ».
+static func decal_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
+	var out: Array = []
+	var nat: String = String(NATION_DIR.get(String(t["biome"]), ""))
+	if nat == "" or not ResourceLoader.exists(DECOR_ROOT + nat + "/sol/herbe_1.png"):
+		return out
+	var have: Dictionary = {}
+	for n: String in DECALS_FIELD + DECALS_PATH + DECALS_EDGE + ["sillons"]:
+		have[n] = ResourceLoader.exists(DECOR_ROOT + nat + "/sol/" + n + ".png")
+	var size: Vector2i = t["size"]
+	var obstacles: Dictionary = t["obstacles"]
+	var paths: Dictionary = t["paths"]
+	var hamlet: Dictionary = hamlet_cells(t)
+	var cs: float = Adv3DWorld.CELL
+	for cy: int in range(size.y):
+		for cx: int in range(size.x):
+			var c := Vector2i(cx, cy)
+			if not in_zone(t, c) or obstacles.has(c):
+				continue
+			var list: Array = DECALS_FIELD
+			var p: float = 0.30
+			if paths.has(c):
+				list = DECALS_PATH
+				p = 0.16
+			else:
+				var near_obst: bool = false
+				var near_farm: bool = false
+				for dn: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					near_obst = near_obst or obstacles.has(c + dn)
+					near_farm = near_farm or String(hamlet.get(c + dn, "")).begins_with("farm")
+				if near_farm and have["sillons"] and rng.randf() < 0.6:
+					list = ["sillons"]
+					p = 1.0
+				elif near_obst and rng.randf() < 0.4:
+					list = DECALS_EDGE
+			if rng.randf() >= p:
+				continue
+			var name: String = String(list[rng.randi_range(0, list.size() - 1)])
+			if not have.get(name, false):
+				continue
+			var ctr := Vector2((float(cx) + 0.5) * cs, (float(cy) + 0.5) * cs)
+			out.append([nat + "/sol/" + name, ctr.x + rng.randf_range(-0.9, 0.9), ctr.y + rng.randf_range(-0.9, 0.9),
+				rng.randf_range(2.2, 3.8), rng.randf_range(0.0, TAU)])
+	return out
+
+
+static var _decal_shader: Shader = null
+
+
+## Taches de sol : une MultiMesh de carrés posés à plat par image, sous les cases du combat.
+static func build_decals(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
+	var root := Node3D.new()
+	root.name = "GroundDecals"
+	var groups: Dictionary = {}
+	for e: Array in decal_list(t, rng):
+		var key: String = String(e[0])
+		if not groups.has(key):
+			groups[key] = []
+		var sz: float = float(e[3])
+		(groups[key] as Array).append(Transform3D(Basis(Vector3.UP, float(e[4])) * Basis.from_scale(Vector3(sz, 1.0, sz)),
+			Vector3(float(e[1]), 0.012, float(e[2]))))
+	if _decal_shader == null:
+		_decal_shader = Shader.new()
+		_decal_shader.code = DECAL_SHADER
+	for key2: String in groups.keys():
+		var tex: Texture2D = decor_texture(key2)
+		if tex == null:
+			continue
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(1.0, 1.0)
+		var mat := ShaderMaterial.new()
+		mat.shader = _decal_shader
+		mat.set_shader_parameter("tex", tex)
+		mat.render_priority = -2
+		plane.material = mat
+		var list: Array = groups[key2]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = plane
+		mm.instance_count = list.size()
+		for i: int in range(list.size()):
+			mm.set_instance_transform(i, list[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "S_" + key2.get_file()
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mmi)
 	return root
 
 
