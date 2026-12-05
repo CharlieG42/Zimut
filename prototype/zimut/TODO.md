@@ -47,7 +47,11 @@ peaufinées avant d'en créer d'autres.
 - [ ] Effets de sorts 3D par élément (aujourd'hui : projectile, anneaux, chiffres flottants).
 - [ ] HUD aux couleurs de la maquette (panneaux sombres bordés d'or, barre d'actions en bas, quête suivie).
 - [x] Décor propre à chaque Nation (éléments `decor/<nation>/` redécoupés des planches, hameaux autour des lieux).
-- [ ] Plus de variantes par rôle (2ᵉ herbe, 2ᵉ arbre…) pour casser la répétition ; ponts et escaliers posés sur le relief.
+- [x] Planches « végétation » et « sol » de la Sylvestre et du Brasier : champs autour des hameaux, taches de sol.
+- [x] Contraste du plateau en combat (décor assombri au-dehors, éléments qui masquent le plateau ajourés).
+- [x] Passages entre Nations visibles (trouée devant les portes, arche sur les sentiers de l'île peinte, carte).
+- [ ] Découper les planches « végétation »/« sol » des 8 autres Nations (`tools/decor_planches.py <nation>`).
+- [ ] Cendres : utiliser les éléments du Brasier (île peinte aujourd'hui) ; ponts et escaliers posés sur le relief.
 - [ ] Monstres 3D par espèce (aujourd'hui : lutin, yeti ou harpie selon le biome, quel que soit le nom du groupe).
 - [ ] Équipe visible qui suit le héros (modèles 3D des autres membres).
 - [ ] Mesure de fluidité sur téléphone (≈ 4 000 sprites de décor en 29 MultiMesh, 3 modèles 3D par groupe au plus).

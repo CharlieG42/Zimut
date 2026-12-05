@@ -1314,6 +1314,16 @@ func _refresh_minimap_markers() -> void:
 		var gi: Dictionary = manager.gate_at(c)
 		gates.append({"cell": c, "open": bool(gi.get("open", false)), "to": String(gi.get("to", "")),
 			"name": String(gi.get("name", "")), "level": int(gi.get("level", 0)), "visited": bool(gi.get("visited", false))})
+	# Île peinte (vue Iso) : pas de portes de bord ; ses sentiers vers une autre Nation s'affichent comme des accès.
+	if BoardArt.is_painted(zone_id):
+		var unlocked: Array = manager.state.get("zones_unlocked", [])
+		for key2: String in defs.keys():
+			var ex: Dictionary = defs[key2]
+			var to: String = String(ex.get("to", ""))
+			if String(ex.get("kind", "")) == "exit" and to != "":
+				gates.append({"cell": AdventureTerrain.parse(key2), "open": bool(ex.get("back", false)) or unlocked.has(to), "to": to,
+					"name": String((ProgressionManager.ADVENTURE_ZONES.get(to, {}) as Dictionary).get("name", to)),
+					"level": int(ex.get("level", 0)), "visited": unlocked.has(to)})
 	var mobs: Array = []
 	for g: Dictionary in manager.mobs():
 		mobs.append(AdventureMobs.pos_of(g))

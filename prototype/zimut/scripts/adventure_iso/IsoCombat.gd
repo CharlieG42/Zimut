@@ -31,6 +31,7 @@ var _info: Dictionary = {}
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	AdvIsoWorld.set_arena_strength(0.0)
 
 
 func _ready() -> void:
@@ -54,6 +55,11 @@ func _ready() -> void:
 	grid_view.origin = Vector3(float(c0.x - 5) * half, 0.0, float(c0.y - 5) * half)
 	grid_view.apply_biome(String(gm.fight_biome))
 	add_child(grid_view)
+	# Contraste façon Wakfu : le plateau ressort, le décor autour s'efface.
+	var o: Vector3 = grid_view.origin
+	AdvIsoWorld.set_arena(o.x, o.z, o.x + 10.0 * half, o.z + 10.0 * half)
+	AdvIsoWorld.set_arena_strength(0.0)
+	create_tween().tween_method(AdvIsoWorld.set_arena_strength, 0.0, 1.0, 0.45)
 
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL

@@ -79,6 +79,7 @@ xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibilit
   --path . -s tests/shot_adventure_iso.gd -- /tmp/iso
 xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibility --resolution 1280x720 \
   --path . -s tests/shot_iso_nations.gd -- /tmp/iso        # une zone par biome
+# … shot_iso_contraste.gd (exploration puis combat), shot_iso_passages.gd (portes et sentiers entre Nations)
 ```
 
 ## Éléments de décor des Nations
@@ -95,6 +96,41 @@ Les éléments sont redécoupés depuis les planches `prompts_sprites/biome_<nat
 `tools/decor_nations.py` (renommage par rôle, fond uni de la planche retiré, reflets clairs gardés opaques, halos
 lumineux en fondu). Les planches ne sont pas copiées dans le jeu ; les PNG sont importés en WebP avec perte
 (≈ 20 Mo → 4 Mo dans l'APK). Familles → rôles : `AdvIsoWorld.NATION_FAMILY`, largeurs : `ROLE_WIDTH`.
+
+### Planches « végétation » et « sol » (`prompts_sprites/decors.2/<nation>_vegetation.png`, `<nation>_sol.png`)
+
+Découpées par `tools/decor_planches.py` (grille 5 × 5 et 4 × 4 sur fond blanc) :
+
+- **végétation** → `decor/<nation>/` : `arbre_3`…`arbre_6`, `sapin`, `sapin_2`, `saule`, `arbre_ancien`,
+  `buisson_2`…`buisson_4`, `haie`, `ble`, `soja`, `mais`, `potager`, `meule`, `cloture`, `epouvantail`, `herbe_2`,
+  `herbe_3`, `fougeres`, `fleurs_champs`, `rocher_mousse`, `souche_champignons`. Elles enrichissent les familles
+  (arbres, sapins, buissons, herbes…) et ajoutent la famille **champs** : autour de chaque hameau, quelques
+  obstacles deviennent champs de blé, potager, meule, clôture, épouvantail (toujours des obstacles).
+- **sol** → `decor/<nation>/sol/` : la face du losange est dépliée en carré (vue de dessus), bords fondus. Taches
+  posées à plat sur le sol peint (`AdvIsoWorld.build_decals`) : herbes, trèfles, mousse, pâquerettes… dans les prés,
+  terre, cailloux, pavés sur les sentiers, racines au pied des obstacles, sillons à côté des champs.
+
+Intégrées pour l'instant : Sylvestre et Brasier (`python3 tools/decor_planches.py sylvestre brasier`) ; les
+autres Nations s'ajoutent en lançant l'outil avec leur nom. Les Terres de Cendre restant une île peinte en vue
+Iso, les éléments du Brasier n'y apparaissent pas encore.
+
+## Contraste du combat (façon Wakfu)
+
+Pendant un combat sur la carte (et dès que les cases s'allument), le plateau 10 × 10 ressort :
+
+- hors du plateau, sol, décor et île peinte s'assombrissent et se désaturent (bord doux) ;
+- toute partie d'un grand élément (arbre, maison, calque de l'île peinte) qui, vue de la caméra, recouvre le
+  plateau s'ajoure ; les herbes et fleurs restent pleines.
+
+Paramètres globaux de shader `iso_arena` (plateau en mètres) et `iso_arena_on` (0 → 1 en 0,45 s), déclarés dans
+`project.godot` et réglés par `AdvIsoWorld.set_arena()` / `set_arena_strength()`.
+
+## Passages entre Nations
+
+- Carte générée (Sylve) : la porte de bord (arche, voile vert ouvert / rouge fermé) a une trouée sans arbres devant
+  elle (`GATE_GAP`) ; elle était cachée par la lisière.
+- Île peinte (Cendres) : ses sentiers vers une autre Nation (« Sentier de la Sylve », « Portail vers les Brumes »)
+  ont une vraie arche et l'étiquette « ➜ <Nation> » ; la carte plein écran les affiche comme « Accès autre carte ».
 
 ## Limites connues (bêta)
 

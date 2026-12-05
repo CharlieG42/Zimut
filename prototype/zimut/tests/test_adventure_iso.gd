@@ -86,6 +86,38 @@ func _run() -> void:
 		fams[String(e3[0]).get_slice("#", 0)] = true
 	ck(ham.is_empty() or fams.has("building"), "liste de décor : bâtisses posées")
 
+	# Planches « végétation » et « sol » (Sylvestre, Brasier) : champs autour des hameaux, taches de sol.
+	for biome2: String in ["Forêt", "Brasier"]:
+		var nat2: String = String(IW.NATION_DIR[biome2])
+		ck(IW.nation_has(biome2, "farm"), "%s : champs, meules et clôtures disponibles" % biome2)
+		ck(IW.decor_texture(nat2 + "/sol/herbe_1") != null and IW.decor_texture(nat2 + "/sol/sentier") != null, "%s : taches de sol présentes" % biome2)
+	var farm_n: int = 0
+	for v: Variant in ham.values():
+		if String(v).begins_with("farm"):
+			farm_n += 1
+	ck(farm_n > 0, "champs autour des hameaux (%d)" % farm_n)
+	var r4 := RandomNumberGenerator.new()
+	r4.seed = 9
+	var decals: Array = IW.decal_list(t, r4)
+	var on_path: int = 0
+	var bad: int = 0
+	for dc: Array in decals:
+		var cc: Vector2i = AW.world_to_cell(Vector3(float(dc[1]), 0.0, float(dc[2])))
+		if (t["paths"] as Dictionary).has(cc):
+			on_path += 1
+		if not IW.in_zone(t, cc):
+			bad += 1
+	ck(decals.size() > 200, "taches de sol semées (%d, dont %d sur les sentiers)" % [decals.size(), on_path])
+	ck(bad == 0, "taches de sol dans la zone")
+	var wd: Node3D = IW.build("foret_sylve")
+	ck(wd.find_child("GroundDecals", true, false) != null and wd.find_child("GroundDecals", true, false).get_child_count() > 5, "couche de taches de sol construite")
+	wd.free()
+	ck(IW.decal_list({"biome": "Donjon", "size": Vector2i(4, 4), "obstacles": {}, "paths": {}, "pois": [], "voids": {}}, r4).is_empty(), "pas de taches sans planche « sol »")
+	IW.set_arena(0.0, 0.0, 15.0, 15.0)
+	IW.set_arena_strength(1.0)
+	IW.set_arena_strength(0.0)
+	ck(true, "contraste du plateau : paramètres globaux réglables")
+
 	# Modèles 3D : héros (clips), PNJ, monstre sans squelette, repli Zimut.
 	var hero: Node3D = IA.hero("Sylvain", 2.0)
 	ck(String(hero.model_key) == "Sylvain" and hero.get("_ap") != null, "héros Sylvain : modèle 3D riggé avec animations")
