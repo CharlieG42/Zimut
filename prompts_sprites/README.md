@@ -1,4 +1,24 @@
-# Prompts de sprites chibi — Zimut
+# Prompts et planches de sprites — Zimut
+
+## Rangement du dossier
+
+| Dossier / fichier | Contenu | Outil qui l'utilise |
+|---|---|---|
+| `biomes/` | grandes illustrations d'une île entière (`cendres.png` = Terres de Cendre) | `prototype/zimut/tools/painted_biome.py` (île peinte de la vue Iso) |
+| `elements/<nation>.png` | planche des éléments de décor d'une Nation (arbre, rocher, maison, tour…) | `prototype/zimut/tools/decor_nations.py` → `assets/sprites/decor/<nation>/` |
+| `decors/<nation>_vegetation.png` | végétation et cultures, grille 5 × 5 | `prototype/zimut/tools/decor_planches.py` → `assets/sprites/decor/<nation>/` |
+| `decors/<nation>_sol.png` | détails de sol, grille 4 × 4 | `prototype/zimut/tools/decor_planches.py` → `assets/sprites/decor/<nation>/sol/` |
+| `planches/` | planches de personnages : héros, boss, invocations, monstres des Nations | découpe manuelle / `tools/` |
+| `nations/`, `familiers.md`, `mecanismes.md` | prompts de sprites de combat (générés) | `generer_prompts.py`, `verifier_prompts.py` |
+| `generer_prompts.py`, `identites.py`, `verifier_prompts.py` | générateur des prompts, cartes d'identité, contrôles | — |
+| `villes/` | prompts et découpe des bâtiments de ville (Conquête) | voir `villes/README.md` |
+| `corrections_v2/` | prompts de correction des héros (2 × 2) | voir son `README.md` |
+| `notes/` | retours et suivis : sprites validés / à corriger, corrections V72, héros V2-V3 | — |
+
+Pour une nouvelle Nation ou une planche refaite : déposer l'image au bon endroit **avec le même nom**, puis lancer
+l'outil indiqué (les planches ne sont jamais copiées dans le jeu, seuls les éléments découpés y vont).
+
+## Prompts de sprites chibi
 
 Prompts prêts à copier dans un générateur d'images pour refaire **tous les sprites de combat** au format chibi, avec une finition proche de Dofus / Waven.
 

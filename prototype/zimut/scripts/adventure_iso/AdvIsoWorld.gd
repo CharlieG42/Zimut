@@ -61,14 +61,14 @@ const ROLE_WIDTH := {
 	"arbre_3": 3.2, "arbre_4": 3.1, "arbre_5": 2.9, "arbre_6": 3.0, "sapin": 2.3, "sapin_2": 2.3, "saule": 3.2,
 	"arbre_ancien": 3.6, "buisson_2": 2.0, "buisson_3": 2.0, "buisson_4": 1.9, "haie": 2.6, "ble": 2.8, "soja": 2.8,
 	"mais": 2.8, "potager": 2.7, "meule": 1.9, "cloture": 2.4, "epouvantail": 1.5, "herbe_2": 1.0, "herbe_3": 1.0,
-	"fougeres": 1.3, "fleurs_champs": 1.1, "rocher_mousse": 2.2, "souche_champignons": 1.9,
+	"fougeres": 1.3, "fleurs_champs": 1.1, "rocher_mousse": 2.2, "souche_champignons": 1.9, "sapin_3": 2.3, "cairn": 1.6,
 }
 ## Familles de décor -> rôles de la nation (un rôle répété pèse davantage ; ceux qui manquent sont ignorés).
 const NATION_FAMILY := {
 	"tree": ["arbre", "arbre", "arbre_2", "arbre_3", "arbre_4", "arbre_5", "arbre_6", "saule", "arbre_ancien"],
-	"pine": ["sapin", "sapin_2", "arbre", "arbre_2"], "rock": ["rocher", "rocher", "rocher_2", "rocher_mousse"],
+	"pine": ["sapin", "sapin_2", "sapin_3", "arbre", "arbre_2"], "rock": ["rocher", "rocher", "rocher_2", "rocher_mousse"],
 	"bush": ["buisson", "buisson_2", "buisson_3", "buisson_4"], "stump": ["tronc", "rocher", "souche_champignons"],
-	"ruin": ["arche", "borne", "escalier", "statue", "rocher_2"],
+	"ruin": ["arche", "borne", "escalier", "statue", "rocher_2", "cairn"],
 	"log": ["tronc"], "crystal": ["cristaux", "eclat"], "flowers": ["fleur", "fleurs_champs"],
 	"grass": ["herbe", "herbe_2", "herbe_3", "herbe", "fougeres"], "mushrooms": ["champignons"],
 	"farm": ["ble", "potager", "soja", "meule", "mais", "cloture", "epouvantail", "haie"],
@@ -210,7 +210,7 @@ const DECAL_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform float strength = 0.88;
+uniform float strength = 0.8;
 varying vec3 wpos;
 global uniform vec4 iso_arena;
 global uniform float iso_arena_on;
@@ -900,9 +900,11 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 
 
 ## Taches de sol par contexte (noms des éléments « sol » d'une Nation, répétés = plus fréquents).
-const DECALS_FIELD := ["herbe_1", "herbe_2", "herbe_3", "herbe_1", "trefles", "mousse", "paquerettes", "feuilles", "champignons", "flaque"]
-const DECALS_PATH := ["sentier", "cailloux", "pietine", "sentier", "paves"]
+const DECALS_FIELD := ["herbe_1", "herbe_2", "herbe_3", "herbe_1", "trefles", "mousse", "paquerettes", "feuilles", "champignons"]
+const DECALS_PATH := ["sentier", "cailloux", "pietine", "sentier"]
 const DECALS_EDGE := ["racines", "feuilles", "mousse", "champignons"]
+## Taches qui détonnent dans une Nation (scarabées bleus des Sables, feuilles rousses sur la neige des Cimes).
+const DECALS_SKIP := {"sables": ["champignons"], "cimes": ["feuilles"]}
 
 
 ## Liste des taches de sol à poser : [image, x, z, taille (m), lacet]. Vide si la Nation n'a pas de planche « sol ».
@@ -913,7 +915,7 @@ static func decal_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 		return out
 	var have: Dictionary = {}
 	for n: String in DECALS_FIELD + DECALS_PATH + DECALS_EDGE + ["sillons"]:
-		have[n] = ResourceLoader.exists(DECOR_ROOT + nat + "/sol/" + n + ".png")
+		have[n] = ResourceLoader.exists(DECOR_ROOT + nat + "/sol/" + n + ".png") and not (DECALS_SKIP.get(nat, []) as Array).has(n)
 	var size: Vector2i = t["size"]
 	var obstacles: Dictionary = t["obstacles"]
 	var paths: Dictionary = t["paths"]
