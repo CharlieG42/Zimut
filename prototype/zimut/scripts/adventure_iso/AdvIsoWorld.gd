@@ -34,6 +34,27 @@ const TILESET_WK := {
 	"Forêt": ["sylvestre_wk_herbe_1", "sylvestre_wk_herbe_2", "sylvestre_wk_herbe_fleurs", "sylvestre_wk_herbe_3",
 		"sylvestre_wk_herbe_1", "sylvestre_wk_herbe_2", "sylvestre_wk_paves_1", "sylvestre_wk_paves_2", "sylvestre_wk_paves_herbe"],
 }
+## Tuiles « façon Wakfu » d'un biome : TILESET_WK, sinon les tuiles <dossier>_wk_* découpées par
+## tools/sol_tuiles.py si elles existent (6 sols + 3 chemins) ; [] = tuiles des combats.
+static func tileset_wk(biome: String) -> Array:
+	if TILESET_WK.has(biome):
+		return TILESET_WK[biome] if ResourceLoader.exists(TILE_DIR + String((TILESET_WK[biome] as Array)[0]) + ".png") else []
+	var base: String = String(NATION_DIR.get(biome, ""))
+	if base == "" or not ResourceLoader.exists(TILE_DIR + base + "_wk_herbe_1.png"):
+		return []
+	var p: String = base + "_wk_"
+	return [p + "herbe_1", p + "herbe_2", p + "herbe_fleurs", p + "herbe_3", p + "herbe_1", p + "herbe_2", p + "paves_1", p + "paves_2", p + "paves_herbe"]
+
+
+## Dossier de décor d'un biome : <dossier>_wk (planches façon Wakfu) dès qu'il existe, sinon le dossier de la Nation.
+static func nation_dir(biome: String) -> String:
+	var base: String = String(NATION_DIR.get(biome, ""))
+	if base == "" or base.ends_with("_wk"):
+		return base
+	var wk: String = base + "_wk"
+	return wk if ResourceLoader.exists(decor_path(wk + "/arbre")) else base
+
+
 ## Poids des 6 variantes de tuile (la 1re, la plus neutre, domine).
 const TILE_WEIGHTS: Array[float] = [5.0, 4.0, 2.0, 2.0, 2.0, 1.0]
 
@@ -597,9 +618,10 @@ static func _build_ground(t: Dictionary, _rng: RandomNumberGenerator) -> MeshIns
 	var biome: String = String(t["biome"])
 	var ts: Array = TILESET.get(biome, TILESET["Forêt"])
 	var names: Array[String] = []
-	var crisp: bool = TILESET_WK.has(biome) and ResourceLoader.exists(TILE_DIR + String((TILESET_WK[biome] as Array)[0]) + ".png")
+	var wk_tiles: Array = tileset_wk(biome)
+	var crisp: bool = not wk_tiles.is_empty()
 	if crisp:
-		names.assign(TILESET_WK[biome])
+		names.assign(wk_tiles)
 	else:
 		for k: int in range(1, 7):
 			names.append("%s_ground_%02d" % [ts[0], k])
@@ -814,7 +836,7 @@ static func decor_choices(biome: String, fam: String) -> Array:
 	if _choice_cache.has(key):
 		return _choice_cache[key]
 	var out: Array = []
-	var nat: String = String(NATION_DIR.get(biome, ""))
+	var nat: String = nation_dir(biome)
 	if nat != "":
 		for role: String in (NATION_FAMILY.get(fam, []) as Array):
 			var name: String = nat + "/" + role
@@ -830,7 +852,7 @@ static func decor_choices(biome: String, fam: String) -> Array:
 
 ## La Nation du biome a-t-elle au moins un élément de cette famille (sans repli sur la Sylve) ?
 static func nation_has(biome: String, fam: String) -> bool:
-	var nat: String = String(NATION_DIR.get(biome, ""))
+	var nat: String = nation_dir(biome)
 	if nat == "":
 		return false
 	for role: String in (NATION_FAMILY.get(fam, []) as Array):
@@ -1170,7 +1192,7 @@ const DUNGEON_CLOSED := {"donjon_crypte": "donjon_crypte_ferme", "donjon_grotte"
 
 ## Image de l'entrée d'un donjon de ce biome ("" si la Nation n'en a pas) : choix stable d'après la case du lieu.
 static func dungeon_entry(biome: String, key: String, boss: bool, locked: bool) -> String:
-	var nat: String = String(NATION_DIR.get(biome, ""))
+	var nat: String = nation_dir(biome)
 	if nat == "" or not ResourceLoader.exists(decor_path(nat + "/donjon_crypte")):
 		return ""
 	var role: String = "donjon_forteresse" if boss else String(DUNGEON_ENTRIES[absi(hash(key)) % DUNGEON_ENTRIES.size()])
@@ -1203,7 +1225,7 @@ static func decal_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 	var paths: Dictionary = t["paths"]
 	var hamlet: Dictionary = hamlet_cells(t)
 	var cs: float = Adv3DWorld.CELL
-	var wk: bool = TILESET_WK.has(String(t["biome"]))
+	var wk: bool = not tileset_wk(String(t["biome"])).is_empty()
 	for cy: int in range(size.y):
 		for cx: int in range(size.x):
 			var c := Vector2i(cx, cy)
