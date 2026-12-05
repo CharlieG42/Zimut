@@ -13,10 +13,10 @@ signal arrived
 
 const ISO_PITCH := -PI / 6.0          # 30° : projection 2:1 des tuiles isométriques
 const CAM_BACK := 60.0                # recul de la caméra (orthographique : seul le cadrage compte)
-const ZOOM_DEFAULT := 15.0            # hauteur visible en mètres
+const ZOOM_DEFAULT := 13.5            # hauteur visible en mètres
 const ZOOM_MIN := 9.0
 const ZOOM_MAX := 26.0
-const HERO_HEIGHT := 2.3
+const HERO_HEIGHT := 1.85             # ≈ ½ maison, ≈ ⅖ arbre (proportions façon Wakfu)
 const ARRIVE_DIST := 0.35
 ## Correction d'orientation des modèles (le maillage regarde vers +z une fois tourné de cet angle).
 const MODEL_YAW := 0.0

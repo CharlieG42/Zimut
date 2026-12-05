@@ -58,6 +58,40 @@ static func monster(biome: String, h: float = 1.5) -> AdvIsoActor:
 	return a
 
 
+## Monstre sans squelette d'après sa clé (« Lutin », « Yeti », « Harpie »).
+static func monster_model(key: String, h: float = 1.5) -> AdvIsoActor:
+	var a := AdvIsoActor.new()
+	a.height = h
+	a._phase = randf() * TAU
+	if not a._load_static_model(key):
+		a._load_zimut()
+	return a
+
+
+## Monstre dessiné (sprite de combat de la Nation) : carte verticale tournée vers la caméra, qui se balance.
+static func from_sprite(tex: Texture2D, h: float = 1.5) -> AdvIsoActor:
+	var a := AdvIsoActor.new()
+	a.height = h
+	a._phase = randf() * TAU
+	a.is_static = true
+	a.model_key = "sprite"
+	var holder := Node3D.new()
+	var spr := Sprite3D.new()
+	spr.texture = tex
+	spr.pixel_size = h / float(maxi(1, tex.get_height()))
+	spr.centered = true
+	spr.offset = Vector2(0.0, float(tex.get_height()) * 0.5)
+	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	spr.shaded = false
+	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(spr)
+	a._inst = holder
+	a.add_child(holder)
+	return a
+
+
 static func _scene(path: String) -> PackedScene:
 	if not _packed.has(path):
 		_packed[path] = load(path) as PackedScene if ResourceLoader.exists(path) else null

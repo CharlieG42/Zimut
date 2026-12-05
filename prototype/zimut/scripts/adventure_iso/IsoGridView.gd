@@ -17,7 +17,7 @@ signal cell_clicked(x: int, y: int)
 signal hover_changed(pos: Vector2i)
 
 const STEP := 1.5                    # côté d'une case de combat (m) = une tuile de sol
-const UNIT_H := 2.1                  # hauteur des héros (m)
+const UNIT_H := 1.85                 # hauteur des héros (m) : proportions plus justes face aux bâtiments
 const MOVE_STEP := 0.26              # durée d'un pas d'une case (s)
 const GRID_2D := preload("res://scripts/GridManager.gd")   # texte d'aperçu des dégâts (fonction statique)
 
@@ -65,7 +65,7 @@ func set_camera(cam: Camera3D) -> void:
 # ═══════════════════════════════════════════════════════════════════════
 
 func size_n() -> int:
-	return int(game_manager.GRID_SIZE) if game_manager != null else 10
+	return int(game_manager.grid_size) if game_manager != null else 10
 
 
 func cell_world(c: Vector2i) -> Vector3:
@@ -440,13 +440,19 @@ func _ensure_view(e: Dictionary) -> Node3D:
 
 ## Modèle 3D si l'entité en a un (héros, boss, monstres de biome) ; sinon son sprite de combat en carte verticale.
 func _make_body(e: Dictionary, h: float) -> Node3D:
+	var enemy: bool = String(e.get("team", "")) == "enemy"
 	var key: String = Hero3D.model_key(e, biome)
-	if key != "":
+	# Ennemis ordinaires : leur vrai visuel de combat (le monstre de la Nation), pas un modèle de remplacement.
+	if enemy and not bool(e.get("boss", false)):
+		var etex: Texture2D = _sprite_texture(e)
+		if etex != null:
+			return AdvIsoActor.from_sprite(etex, h)
+		if AdvIsoActor.MOB_PATHS.has(key):
+			return AdvIsoActor.monster_model(key, h)
+	if key != "" and Hero3D.MODELS.has(key):
 		return AdvIsoActor.hero(key, h)
-	if String(e.get("team", "")) == "enemy" and String(e.get("entity_type", "")) != "Summon" and String(e.get("mech", "")) == "":
-		var tex0: Texture2D = _sprite_texture(e)
-		if tex0 == null:
-			return AdvIsoActor.monster(biome, h)
+	if AdvIsoActor.MOB_PATHS.has(key):
+		return AdvIsoActor.monster_model(key, h)
 	var tex: Texture2D = _sprite_texture(e)
 	if tex == null:
 		return AdvIsoActor.monster(biome, h)

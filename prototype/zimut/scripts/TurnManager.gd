@@ -215,7 +215,7 @@ func _score_cast(e: Dictionary, spell: Dictionary, p: Dictionary, c: Vector2i) -
 					return 0.0
 			return s
 		"glyph":
-			var gcells: Array[Vector2i] = Combat.zone_cells(c, int(p["zone_r"]), String(p["zone_shape"]), gm.GRID_SIZE)
+			var gcells: Array[Vector2i] = Combat.zone_cells(c, int(p["zone_r"]), String(p["zone_shape"]), gm.grid_size)
 			for og: Dictionary in gm.glyphs_of(e):
 				if og["name"] == spell["name"] and (og["cells"] as Array).has(c):
 					return 0.0   # déjà posé ici
@@ -623,7 +623,7 @@ func _dist_map(from_pos: Vector2i, flies: bool) -> Dictionary:
 		var cur: Vector2i = queue.pop_front()
 		for d: Vector2i in Combat.DIRS:
 			var n: Vector2i = cur + d
-			if dist.has(n) or n.x < 0 or n.y < 0 or n.x >= gm.GRID_SIZE or n.y >= gm.GRID_SIZE:
+			if dist.has(n) or n.x < 0 or n.y < 0 or n.x >= gm.grid_size or n.y >= gm.grid_size:
 				continue
 			if gm.obstacles.has(n) and (not flies or String(gm.obstacles[n]) == "void"):
 				continue

@@ -65,13 +65,23 @@ func _run() -> void:
 	await create_timer(0.5).timeout
 
 	# Plateau tiré de la carte.
-	var n: int = int(gm.GRID_SIZE)
+	var n: int = int(gm.grid_size)
+	ck(n == int(IC.ISO_N) and n > int(gm.GRID_SIZE), "plateau élargi : cadre %d × %d (Tactique : %d)" % [n, n, int(gm.GRID_SIZE)])
 	var free_cells: int = 0
+	var voids: int = 0
+	var blockers: int = 0
 	for y: int in range(n):
 		for x: int in range(n):
-			if not gm.obstacles.has(Vector2i(x, y)):
+			var oc: String = String(gm.obstacles.get(Vector2i(x, y), ""))
+			if oc == "":
 				free_cells += 1
-	ck(free_cells >= 40, "plateau : %d cases libres sur %d" % [free_cells, n * n])
+			elif oc == "void":
+				voids += 1
+			else:
+				blockers += 1
+	ck(free_cells >= 40 and free_cells <= int(IC.MAX_FREE), "plateau : %d cases libres sur %d" % [free_cells, n * n])
+	ck(voids > 0, "forme libre (pas un carré) : %d cases hors plateau dans le cadre" % voids)
+	print("  info  obstacles inaccessibles sur le plateau : %d" % blockers)
 	ck(gm._all_free_connected(), "cases libres toutes reliées")
 	var gv: Node = cs.get_node("GridManager")
 	ck(gv.get_script() == load("res://scripts/adventure_iso/IsoGridView.gd"), "vue isométrique à la place de GridManager")
@@ -107,6 +117,13 @@ func _run() -> void:
 		if v != null and v.get_node_or_null("Body") is AdvIsoActor:
 			with_model += 1
 	ck(with_model == 3, "héros affichés en modèles 3D (%d/3)" % with_model)
+	var zimut: int = 0
+	for e2: Dictionary in gm.enemies:
+		var ev: Node3D = gv._view(e2)
+		var body: Node = ev.get_node_or_null("Body") if ev != null else null
+		if body is AdvIsoActor and String((body as AdvIsoActor).model_key) == "Zimut":
+			zimut += 1
+	ck(zimut == 0, "monstres : leur vrai visuel, jamais Zimut (%d Zimut)" % zimut)
 	ck(root.get_node_or_null("Main/UIManager") != null and root.get_node_or_null("Main/TurnManager") != null, "HUD et IA du combat Tactique repris")
 
 	# Combat complet en mode auto.
