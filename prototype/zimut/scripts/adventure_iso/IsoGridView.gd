@@ -240,7 +240,7 @@ func _paint(c: Vector2i, st: String) -> void:
 		"ally": col = Color(0.35, 0.95, 0.85, 0.80)
 		"aoe": col = Color(1.0, 0.55, 0.25, 0.95)
 		"threat": col = Color(1.0, 0.30, 0.25, 0.50)
-		_: col = Color(1.0, 0.98, 0.88, 0.22)
+		_: col = Color(0.12, 0.18, 0.06, 0.28) if biome == "Forêt" else Color(1.0, 0.98, 0.88, 0.22)
 	if c == hover_cell and st != "":
 		col = col.lightened(0.25)
 		col.a = minf(1.0, col.a + 0.1)

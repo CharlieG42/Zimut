@@ -107,10 +107,13 @@ func _run() -> void:
 			on_path += 1
 		if not IW.in_zone(t, cc):
 			bad += 1
-	ck(decals.size() > 200, "taches de sol semées (%d, dont %d sur les sentiers)" % [decals.size(), on_path])
+	ck(decals.size() > 100, "taches de sol semées (%d, dont %d sur les sentiers)" % [decals.size(), on_path])
 	ck(bad == 0, "taches de sol dans la zone")
+	# Sol « façon Wakfu » de la Sylve : tuiles de la planche sols, sol net.
+	ck(IW.TILESET_WK.has("Forêt") and ResourceLoader.exists("res://assets/sprites/tiles/sylvestre_wk_herbe_1.png"), "tuiles de sol façon Wakfu de la Sylve")
+	ck(on_path == 0, "sol net : pas de taches sur les pavés")
 	var wd: Node3D = IW.build("foret_sylve")
-	ck(wd.find_child("GroundDecals", true, false) != null and wd.find_child("GroundDecals", true, false).get_child_count() > 5, "couche de taches de sol construite")
+	ck(wd.find_child("GroundDecals", true, false) != null and wd.find_child("GroundDecals", true, false).get_child_count() >= 2, "couche de taches de sol construite")
 	wd.free()
 	ck(IW.decal_list({"biome": "Donjon", "size": Vector2i(4, 4), "obstacles": {}, "paths": {}, "pois": [], "voids": {}}, r4).is_empty(), "pas de taches sans planche « sol »")
 	IW.set_arena(0.0, 0.0, 15.0, 15.0)
