@@ -68,6 +68,13 @@ const ROLE_WIDTH := {
 	"arbre_ancien": 3.6, "buisson_2": 2.0, "buisson_3": 2.0, "buisson_4": 1.9, "haie": 2.6, "ble": 2.8, "soja": 2.8,
 	"mais": 2.8, "potager": 2.7, "meule": 1.9, "cloture": 2.4, "epouvantail": 1.5, "herbe_2": 1.0, "herbe_3": 1.0,
 	"fougeres": 1.3, "fleurs_champs": 1.1, "rocher_mousse": 2.2, "souche_champignons": 1.9, "sapin_3": 2.3, "cairn": 1.6, "maison_2": 4.0, "caisses": 1.6,
+	# grands bâtiments et sites (parvis compris) : 2 × 2 cases ; petits sites et bâtiments d'une case
+	"grande_maison": 7.9, "auberge": 7.9, "marche_couvert": 7.9, "eglise": 7.9, "sanctuaire": 7.9, "temple": 7.9,
+	"bibliotheque": 7.9, "mairie": 7.9, "moulin": 7.9, "grange": 7.9, "caserne": 7.9, "entrepot": 7.9, "manoir": 7.9,
+	"ecole_magie": 7.9, "chapelle": 4.0, "atelier_alchimiste": 4.0,
+	"cimetiere": 7.9, "carriere": 7.9, "cercle_pierres": 7.9, "ruines": 7.9, "campement": 7.9, "grotte_colline": 7.9,
+	"gouffre": 7.9, "arbre_maison": 7.9, "cascade": 7.9, "eboulis": 7.9, "ponton": 4.0,
+	"tombe": 3.6, "crypte": 3.8, "mine": 3.8, "source_sacree": 3.8, "autel": 3.6,
 }
 ## Familles de décor -> rôles de la nation (un rôle répété pèse davantage ; ceux qui manquent sont ignorés).
 const NATION_FAMILY := {
@@ -78,7 +85,12 @@ const NATION_FAMILY := {
 	"log": ["tronc"], "crystal": ["cristaux", "eclat"], "flowers": ["fleur", "fleurs_champs"],
 	"grass": ["herbe", "herbe_2", "herbe_3", "herbe", "fougeres"], "mushrooms": ["champignons", "champignons", "souche_champignons", "fleur", "fougeres"],
 	"farm": ["ble", "potager", "soja", "meule", "mais", "cloture", "epouvantail", "haie"],
-	"building": ["maison", "tour", "dome", "forge", "maison_2", "echoppe", "tour_2", "mausolee", "souche", "puits", "fontaine", "grotte"],
+	"grand": ["eglise", "auberge", "grande_maison", "moulin", "bibliotheque", "marche_couvert", "mairie", "grange",
+		"sanctuaire", "temple", "manoir", "caserne", "entrepot", "ecole_magie"],
+	"site": ["cimetiere", "carriere", "cercle_pierres", "ruines", "campement", "grotte_colline", "gouffre", "arbre_maison",
+		"cascade", "eboulis"],
+	"site1": ["tombe", "crypte", "mine", "source_sacree", "autel"],
+	"building": ["maison", "tour", "dome", "forge", "maison_2", "echoppe", "tour_2", "mausolee", "souche", "puits", "fontaine", "grotte", "chapelle", "atelier_alchimiste"],
 	"prop": ["lanterne", "banniere", "chariot", "statue", "statue_2", "borne", "caisses"],
 }
 ## Autour d'un lieu (case d'intérêt), les obstacles à cette distance (en cases) deviennent des bâtisses.
@@ -86,6 +98,14 @@ const HAMLET_RADIUS := 3
 const HAMLET_MAX := 4
 ## Puis, autour du hameau, ce nombre d'obstacles devient champs, meules et clôtures (si la Nation en a).
 const FARM_MAX := 4
+## Grands bâtiments (2 × 2 cases, parvis compris) : cherchés à cette distance d'un lieu ; sites dans les massifs.
+const GRAND_RADIUS := 5
+const SITE_MAX := 5
+const SITE1_MAX := 5
+const SITE_GAP := 10
+const SITE_POI_GAP := 3
+## Largeur d'un élément posé sur 2 × 2 cases : diagonale du bloc vue de face (2 · 3 m · √2), un peu rentrée.
+const BLOCK2_W := 7.9
 ## Demi-largeur (en cases) de la trouée sans arbres autour d'une porte vers une autre Nation.
 const GATE_GAP := 2
 ## Clés d'obstacles d'AdventureTerrain (deux jeux selon le réglage « iso » de la Sylve) -> famille de décor.
@@ -860,6 +880,12 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 			var c := Vector2i(cx, cy)
 			var ctr := Vector2((float(cx) + 0.5) * cs, (float(cy) + 0.5) * cs)
 			if not in_zone(t, c):
+				var hv: String = String(hamlet.get(c, ""))
+				if hv == "skip":
+					continue
+				if hv.begins_with("site#"):
+					out.append([hv, (float(cx) + 1.94) * cs, (float(cy) + 1.94) * cs, 1.0])
+					continue
 				if gate_gap.has(c):
 					if rng.randf() < 0.5:
 						out.append(["grass", ctr.x + rng.randf_range(-1.2, 1.2), ctr.y + rng.randf_range(-1.2, 1.2), rng.randf_range(0.6, 0.85)])
@@ -872,6 +898,12 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 				continue
 			if obstacles.has(c):
 				var fam2: String = String(hamlet.get(c, OBSTACLE_FAMILY.get(String(obstacles[c]), "tree")))
+				if fam2 == "skip":
+					continue
+				if fam2.begins_with("grand") or fam2.begins_with("site#"):
+					# bloc 2 × 2 : le pied de la carte (pointe avant du parvis) à l'angle avant du bloc
+					out.append([fam2, (float(cx) + 1.94) * cs, (float(cy) + 1.94) * cs, 1.0])
+					continue
 				out.append([fam2, ctr.x + rng.randf_range(-0.25, 0.25), ctr.y + rng.randf_range(-0.25, 0.25), rng.randf_range(0.92, 1.08)])
 				# Les obstacles se garnissent d'un buisson ou d'une touffe à leur pied.
 				if rng.randf() < 0.45:
@@ -903,12 +935,35 @@ static func decor_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 ## Valeur : « famille#rang » — le rang fait se suivre des bâtisses différentes dans un même hameau.
 static func hamlet_cells(t: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
-	if not NATION_DIR.has(String(t["biome"])):
+	var biome: String = String(t["biome"])
+	if not NATION_DIR.has(biome):
 		return out
 	var obstacles: Dictionary = t["obstacles"]
 	var pois: Array = t["pois"]
+	var grands: bool = nation_has(biome, "grand")
 	for pi: int in range(pois.size()):
 		var p: Vector2i = pois[pi]
+		# un grand bâtiment (2 × 2 cases d'obstacles) par lieu, le plus proche, jamais devant le marqueur
+		if grands:
+			var best_a := Vector2i(-9999, -9999)
+			var best_d: int = 1 << 20
+			for dy0: int in range(-GRAND_RADIUS, GRAND_RADIUS):
+				for dx0: int in range(-GRAND_RADIUS, GRAND_RADIUS):
+					var a := p + Vector2i(dx0, dy0)
+					if not _block_free(obstacles, out, a, 2):
+						continue
+					var front: bool = false
+					for k: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+						var dd: Vector2i = a + k - p
+						front = front or (dd.x + dd.y >= 1 and absi(dd.x) + absi(dd.y) <= 3)
+					if front:
+						continue
+					var dist: int = absi(dx0) + absi(dy0)
+					if dist < best_d:
+						best_d = dist
+						best_a = a
+			if best_d < (1 << 20):
+				_claim_block(out, best_a, 2, "grand#%d" % pi)
 		var near: Array = []
 		for dy: int in range(-HAMLET_RADIUS, HAMLET_RADIUS + 1):
 			for dx: int in range(-HAMLET_RADIUS, HAMLET_RADIUS + 1):
@@ -919,11 +974,103 @@ static func hamlet_cells(t: Dictionary) -> Dictionary:
 				if obstacles.has(c) and not out.has(c):
 					near.append([absi(dx) + absi(dy), c])
 		near.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]) or (int(a[0]) == int(b[0]) and (a[1] as Vector2i) < (b[1] as Vector2i)))
-		var farms: bool = nation_has(String(t["biome"]), "farm")
+		var farms: bool = nation_has(biome, "farm")
 		for i: int in range(mini(near.size(), HAMLET_MAX + 1 + (FARM_MAX if farms else 0))):
 			var fam: String = "building" if i < HAMLET_MAX else ("prop" if i == HAMLET_MAX else "farm")
 			out[near[i][1]] = "%s#%d" % [fam, pi * 7 + i]
+	if nation_has(biome, "site"):
+		_place_sites(t, out)
 	return out
+
+
+## Bloc n × n d'obstacles encore libres (pas déjà pris par un hameau) dont l'angle min est [a].
+static func _block_free(obstacles: Dictionary, taken: Dictionary, a: Vector2i, n: int) -> bool:
+	for y: int in range(n):
+		for x: int in range(n):
+			var c := a + Vector2i(x, y)
+			if not obstacles.has(c) or taken.has(c):
+				return false
+	return true
+
+
+## Réserve un bloc : l'angle min porte l'élément, les autres cases n'ont pas de décor (« skip »).
+static func _claim_block(out: Dictionary, a: Vector2i, n: int, fam: String) -> void:
+	for y: int in range(n):
+		for x: int in range(n):
+			out[a + Vector2i(x, y)] = "skip"
+	out[a] = fam
+
+
+## Sites (cimetière, carrière, cercle de pierres…) : dans les massifs d'obstacles en lisière, loin des lieux,
+## espacés entre eux ; quelques petits sites (tombe, crypte, mine…) sur des obstacles isolés.
+static func _place_sites(t: Dictionary, out: Dictionary) -> void:
+	var obstacles: Dictionary = t["obstacles"]
+	var pois: Array = t["pois"]
+	var size: Vector2i = t["size"]
+	var placed: Array = []
+	var cand: Array = []
+	var cand1: Array = []
+	for y: int in range(-2, size.y + 1):
+		for x: int in range(-2, size.x + 1):
+			var a := Vector2i(x, y)
+			if out.has(a):
+				continue
+			var far: bool = true
+			for p: Vector2i in pois:
+				far = far and maxi(absi(p.x - a.x), absi(p.y - a.y)) >= SITE_POI_GAP
+			if not far:
+				continue
+			# bloc 2 × 2 : soit hors de la zone en lisière (aucun effet sur le jeu), soit au moins 3 obstacles
+			var blocked: int = 0
+			var outside: int = 0
+			var taken: bool = false
+			for k: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+				var c := a + k
+				taken = taken or out.has(c) or (t["gates"] as Array).has(c)
+				if not in_zone(t, c):
+					outside += 1
+				elif obstacles.has(c):
+					blocked += 1
+			if taken:
+				continue
+			# visible depuis la zone : une case jouable juste devant (côté caméra)
+			var seen: bool = false
+			for d: Vector2i in [Vector2i(2, 0), Vector2i(0, 2), Vector2i(2, 1), Vector2i(1, 2), Vector2i(2, 2)]:
+				seen = seen or (in_zone(t, a + d) and not obstacles.has(a + d))
+			if seen and (outside == 4 or (outside == 0 and blocked >= 3) or blocked + outside == 4):
+				cand.append(a)
+			if in_zone(t, a) and obstacles.has(a) and not out.has(a) and seen:
+				cand1.append(a)
+	var h: int = absi(hash(str(size) + str(pois.size())))
+	for i: int in range(cand.size()):
+		if placed.size() >= SITE_MAX:
+			break
+		var a2: Vector2i = cand[(i * 7919 + h) % cand.size()]
+		var free2: bool = true
+		for k2: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+			free2 = free2 and not out.has(a2 + k2)
+		if not free2:
+			continue
+		var ok: bool = true
+		for q: Vector2i in placed:
+			ok = ok and maxi(absi(q.x - a2.x), absi(q.y - a2.y)) >= SITE_GAP
+		if ok:
+			_claim_block(out, a2, 2, "site#%d" % (placed.size() + h))
+			placed.append(a2)
+	var small: int = 0
+	for j: int in range(cand1.size()):
+		if small >= SITE1_MAX:
+			break
+		var c1: Vector2i = cand1[(j * 104729 + h) % cand1.size()]
+		if out.has(c1):
+			continue
+		var ok1: bool = true
+		for q2: Vector2i in placed:
+			ok1 = ok1 and maxi(absi(q2.x - c1.x), absi(q2.y - c1.y)) >= SITE_GAP / 2
+		if ok1:
+			out[c1] = "site1#%d" % (small + h)
+			placed.append(c1)
+			small += 1
 
 
 static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
@@ -945,13 +1092,13 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 			continue
 		var w: float = float(pick[1]) * float(e[3])
 		var h: float = w * float(tex.get_height()) / float(tex.get_width())
-		var flip: float = -1.0 if rng.randf() < 0.5 else 1.0
+		var flip: float = -1.0 if rng.randf() < 0.5 and not fam in ["grand", "site", "site1"] else 1.0
 		var basis := Basis(Vector3.UP, CAM_YAW) * Basis.from_scale(Vector3(w * flip, h, 1.0))
 		var key: String = String(pick[0])
 		if not groups.has(key):
 			groups[key] = []
 		(groups[key] as Array).append(Transform3D(basis, Vector3(float(e[1]), 0.0, float(e[2]))))
-		if not fam in ["grass", "flowers"]:
+		if not fam in ["grass", "flowers", "grand", "site", "site1"]:
 			shadows.append(Vector3(float(e[1]), float(e[2]), w * 0.42))
 	for key2: String in groups.keys():
 		var list: Array = groups[key2]
@@ -985,6 +1132,51 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 		root.add_child(mmi)
 	root.add_child(make_shadows(shadows))
 	return root
+
+
+## Carte isolée d'un élément de décor (entrée de donjon…), pied en (0, 0, 0), tournée vers la caméra ;
+## son matériau s'ajoure autour du héros comme le reste du décor. null si l'image manque.
+static func make_card(name: String, width: float) -> MeshInstance3D:
+	var tex: Texture2D = decor_texture(name)
+	if tex == null:
+		return null
+	var quad := QuadMesh.new()
+	quad.size = Vector2(width, width * float(tex.get_height()) / float(tex.get_width()))
+	quad.center_offset = Vector3(0.0, quad.size.y * 0.5, 0.0)
+	if _decor_shader == null:
+		_decor_shader = Shader.new()
+		_decor_shader.code = DECOR_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = _decor_shader
+	mat.set_shader_parameter("tex", tex)
+	mat.set_shader_parameter("outline", 1.0 if name.contains("_wk/") else 2.2)
+	mat.set_shader_parameter("fade_radius", 1.2)
+	decor_materials.append(mat)
+	quad.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = quad
+	mi.rotation.y = CAM_YAW
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Entrées de donjon dessinées (planche « donjons ») : 11 entrées ordinaires, la forteresse pour les boss,
+## et une version fermée (grille, chaînes, sceau) pour celles qui en ont une.
+const DUNGEON_ENTRIES := ["donjon_crypte", "donjon_grotte", "donjon_escalier", "donjon_portail", "donjon_arbre",
+	"donjon_tour", "donjon_trappe", "donjon_mine", "donjon_temple", "donjon_terrier", "donjon_gouffre"]
+const DUNGEON_CLOSED := {"donjon_crypte": "donjon_crypte_ferme", "donjon_grotte": "donjon_grotte_ferme",
+	"donjon_portail": "donjon_portail_ferme", "donjon_arbre": "donjon_arbre_ferme"}
+
+
+## Image de l'entrée d'un donjon de ce biome ("" si la Nation n'en a pas) : choix stable d'après la case du lieu.
+static func dungeon_entry(biome: String, key: String, boss: bool, locked: bool) -> String:
+	var nat: String = String(NATION_DIR.get(biome, ""))
+	if nat == "" or not ResourceLoader.exists(decor_path(nat + "/donjon_crypte")):
+		return ""
+	var role: String = "donjon_forteresse" if boss else String(DUNGEON_ENTRIES[absi(hash(key)) % DUNGEON_ENTRIES.size()])
+	if locked and DUNGEON_CLOSED.has(role):
+		role = String(DUNGEON_CLOSED[role])
+	return nat + "/" + role
 
 
 ## Taches de sol par contexte (noms des éléments « sol » d'une Nation, répétés = plus fréquents).

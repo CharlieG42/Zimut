@@ -38,7 +38,46 @@ ELEMENTS = [
     "pont", "escalier", "grotte", "portail", "arche",
     "chariot", "rocher", "rocher_2", "tronc", "caisses",
 ]
+GRANDS = [
+    "grande_maison", "auberge", "marche_couvert", "eglise",
+    "chapelle", "sanctuaire", "temple", "bibliotheque",
+    "mairie", "moulin", "grange", "caserne",
+    "entrepot", "atelier_alchimiste", "manoir", "ecole_magie",
+]
+SITES = [
+    "cimetiere", "tombe", "crypte", "grotte_colline",
+    "gouffre", "carriere", "mine", "cercle_pierres",
+    "ruines", "cascade", "source_sacree", "campement",
+    "autel", "arbre_maison", "ponton", "eboulis",
+]
+DONJONS = [
+    "donjon_crypte", "donjon_grotte", "donjon_escalier", "donjon_portail",
+    "donjon_arbre", "donjon_tour", "donjon_trappe", "donjon_mine",
+    "donjon_temple", "donjon_terrier", "donjon_gouffre", "donjon_forteresse",
+    "donjon_crypte_ferme", "donjon_grotte_ferme", "donjon_portail_ferme", "donjon_arbre_ferme",
+]
+# planche -> (côté de la grille, noms). Les planches « _v3 » / « village » remplacent les premières si présentes.
+KINDS = {
+    "vegetation_v3": (5, None), "vegetation": (5, None), "village": (5, None), "elements": (5, None),
+    "grands_batiments": (4, GRANDS), "sites": (4, SITES), "donjons": (4, DONJONS),
+}
 OPEN = {"cloture", "pont", "arche"}
+# Pierre rose saumon (générateur) ramenée à une pierre beige-gris, cohérente avec les pavés du sol.
+RECOLOR = {"pont", "escalier", "arche", "crypte", "grotte_colline", "gouffre", "carriere", "mine",
+           "cercle_pierres", "ruines", "cascade", "source_sacree", "autel", "eboulis", "cimetiere", "tombe", "mausolee"}
+
+
+def recolor_stone(rgba: np.ndarray) -> np.ndarray:
+    hsv = cv2.cvtColor(np.ascontiguousarray(rgba[..., :3]), cv2.COLOR_RGB2HSV).astype(np.float32)
+    hue, sat, val = hsv[..., 0] * 2.0, hsv[..., 1] / 255.0, hsv[..., 2] / 255.0
+    pink = ((hue < 22) | (hue > 330)) & (sat > 0.08) & (sat < 0.72) & (val > 0.22) & (rgba[..., 3] > 0)
+    w = np.clip((0.72 - sat) / 0.14, 0, 1) * pink           # transition douce vers les rouges francs
+    hsv[..., 0] = np.where(pink, 19.0, hsv[..., 0])          # 38° : beige
+    hsv[..., 1] = np.where(pink, hsv[..., 1] * (1.0 - 0.62 * w), hsv[..., 1])
+    rgb = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2RGB)
+    out = rgba.copy()
+    out[..., :3] = np.where(pink[..., None], rgb, rgba[..., :3])
+    return out
 UP = 2.0
 
 
@@ -63,21 +102,66 @@ def enlarge(rgba: np.ndarray) -> np.ndarray:
     return big
 
 
-def main(nation: str = "sylvestre") -> None:
-    out = os.path.join(DST, OUT_DIR.get(nation, nation + "_wk"))
-    for kind, names in (("vegetation", VEGETATION), ("elements", ELEMENTS)):
+# Rôles posés sur une petite plaque de sable dans certaines planches : on retire la plaque (taches sur l'herbe).
+NO_PAD = {"rocher_mousse", "potager"}
+
+
+def remove_pad(rgba: np.ndarray) -> np.ndarray:
+    """Plaque de sol beige sous le pied : pixels beige clair peu saturés dans le bas de l'image, reliés au bord
+    transparent, rendus transparents ; on nettoie ensuite le liseré sombre resté seul."""
+    h = rgba.shape[0]
+    hsv = cv2.cvtColor(np.ascontiguousarray(rgba[..., :3]), cv2.COLOR_RGB2HSV).astype(np.float32)
+    hue, sat, val = hsv[..., 0] * 2.0, hsv[..., 1] / 255.0, hsv[..., 2] / 255.0
+    zone = np.zeros(rgba.shape[:2], bool)
+    zone[int(h * 0.68):] = True
+    beige = zone & (hue > 20) & (hue < 55) & (sat > 0.08) & (sat < 0.48) & (val > 0.68) & (rgba[..., 3] > 0)
+    if beige.sum() < 30:
+        return rgba
+    out = rgba.copy()
+    a = out[..., 3].copy()
+    a[beige] = 0
+    # liseré et miettes du bas : ouverture morphologique limitée à la zone de la plaque
+    opened = cv2.morphologyEx(a, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    a = np.where(zone, opened, a)
+    # garder la plus grande composante (l'objet)
+    n, lab, st, _ = cv2.connectedComponentsWithStats((a > 20).astype(np.uint8), connectivity=8)
+    if n > 2:
+        big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+        keep = (lab == big) | (np.isin(lab, [i for i in range(1, n) if st[i, cv2.CC_STAT_AREA] > st[big, cv2.CC_STAT_AREA] * 0.08]))
+        a = np.where(keep, a, 0)
+    out[..., 3] = a
+    ys, xs = np.nonzero(a > 8)
+    return out[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+
+
+def main(nation: str = "sylvestre", out_dir: str = "") -> None:
+    out = os.path.join(DST, out_dir or OUT_DIR.get(nation, nation + "_wk"))
+    done: set[str] = set()
+    for kind, (grid, names) in KINDS.items():
+        base = "vegetation" if kind.startswith("vegetation") else ("elements" if kind in ("village", "elements") else kind)
+        if base in done:
+            continue
+        names = names or (VEGETATION if base == "vegetation" else ELEMENTS)
         path = find(nation, kind)
         if not path:
-            print(f"  {nation} {kind} : planche absente ou illisible")
             continue
+        done.add(base)
         img = cv2.cvtColor(cv2.imread(path), cv2.COLOR_BGR2RGB)
-        boxes = dp.grid_boxes(img, 5)
+        boxes = dp.grid_boxes(img, grid)
         if len(boxes) != len(names):
             print(f"  {nation} {kind} : {len(boxes)} objets au lieu de {len(names)} — ignorée")
             continue
         for name, b in zip(names, boxes):
-            dp.save_png(os.path.join(out, name + ".png"), enlarge(dp.cut_sprite(img, b, name in OPEN)))
+            sp = dp.cut_sprite(img, b, name in OPEN)
+            if base == "vegetation" and name not in NO_PAD:
+                sp = remove_pad(sp)
+            if name in RECOLOR:
+                sp = recolor_stone(sp)
+            dp.save_png(os.path.join(out, name + ".png"), enlarge(sp))
         print(f"  {nation} {kind} : {len(boxes)} éléments -> {os.path.relpath(out, ROOT)}")
+    for kind in KINDS:
+        if not any(kind.startswith(d) or (kind in ("village", "elements") and d == "elements") for d in done):
+            print(f"  {nation} {kind} : planche absente ou illisible")
 
 
 if __name__ == "__main__":

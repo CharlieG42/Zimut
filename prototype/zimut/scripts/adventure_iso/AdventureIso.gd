@@ -29,6 +29,7 @@ var _press_index: int = -1
 var _pinch: Dictionary = {}           # index -> position, pour le zoom à deux doigts
 var _pinch_dist: float = 0.0
 var _arena_center: Vector3 = Vector3.INF
+const DUNGEON_W := 4.6                 # largeur (m) d'une entrée de donjon dessinée
 var _entering_combat: bool = false
 
 
@@ -269,6 +270,8 @@ func _spawn_static_markers() -> void:
 func _make_poi_node(key: String, poi: Dictionary) -> void:
 	if not BoardArt.is_painted(zone_id):
 		super._make_poi_node(key, poi)
+		if Dungeons.is_dungeon(poi):
+			_dress_dungeon(key, poi)
 		return
 	if _poi_nodes.has(key) and is_instance_valid(_poi_nodes[key]):
 		(_poi_nodes[key] as Node3D).queue_free()
@@ -645,3 +648,27 @@ func travel_exit(key: String) -> bool:
 	manager.persist()
 	get_tree().reload_current_scene()
 	return true
+
+
+## Donjon sur carte générée : l'entrée dessinée de la Nation remplace le marqueur 3D (l'étiquette reste).
+func _dress_dungeon(key: String, poi: Dictionary) -> void:
+	var node: Node3D = _poi_nodes.get(key)
+	if node == null:
+		return
+	var info: Dictionary = _dungeon_info(poi)
+	var boss: bool = Dungeons.tier(String(poi.get("guardian", ""))) >= Dungeons.TIERS     # donjon final de la Nation
+	var img: String = AdvIsoWorld.dungeon_entry(manager.zone_biome(), key, boss, bool(info.get("locked", false)))
+	if img == "":
+		return
+	var card: MeshInstance3D = AdvIsoWorld.make_card(img, DUNGEON_W * (1.25 if boss else 1.0))
+	if card == null:
+		return
+	for ch: Node in node.get_children():
+		if ch is Label3D:
+			(ch as Label3D).position.y += 1.6
+		elif ch is Node3D:
+			(ch as Node3D).visible = false
+	# l'entrée se dresse juste derrière la case du lieu : le héros s'arrête devant l'ouverture
+	card.position = Vector3(-0.35, 0.0, -0.35)
+	card.name = "Entree"
+	node.add_child(card)
