@@ -190,3 +190,15 @@ Tests : `tests/test_iso_peint.gd` ; captures : `tests/shot_iso_peint.gd -- <doss
 - **Carte** : le joueur est une épingle avec le visage du héros (plus de flèche jaune).
 - **Île peinte** : « Sentier de la Sylve » fait voyager (bouton « ➜ Vers … ») et l'on arrive devant la porte est de
   la Sylve ; « Portail vers les Brumes » reste fermé tant que la Nation n'est pas terminée.
+
+## Sol « façon Wakfu » (Sylve)
+
+- Planche `prompts_sprites/sols/sylvestre_tuiles.*` (grille 4 × 4) découpée par `tools/sol_tuiles.py` : face
+  supérieure de chaque tuile ramenée au losange 2:1 des combats (256 × 128), variantes d'une même famille
+  harmonisées (pas de damier). Tuiles : `assets/sprites/tiles/sylvestre_wk_*.png`.
+- `AdvIsoWorld.TILESET_WK` : 6 herbes + 3 pavés pour la Forêt. Le sol passe en mode **net** : une tuile par
+  case de combat, sans fondu ni grain, sentiers en pavés posés tuile par tuile (bord franc), ombre de contact
+  discrète ; seulement des taches claires (pâquerettes, trèfles) sur l'herbe.
+- Ambiance plus claire et plus chaude partout : luminosité +5 %, contraste neutre, ombres relevées, vignette
+  très légère. Grille de combat en traits sombres sur ce sol clair.
+- Les autres Nations s'ajoutent avec une planche `<nation>_tuiles.png` et une entrée dans `TILESET_WK`.

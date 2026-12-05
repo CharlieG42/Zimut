@@ -28,6 +28,12 @@ const TILESET := {
 	"Désert": ["desert", "marees"], "Marées": ["marees", "desert"], "Cristaux": ["cristaux", "mountain"],
 	"Rouages": ["rouages", "mountain"], "Donjon": ["mountain", "ombres"],
 }
+## Tuiles de sol « façon Wakfu » (tools/sol_tuiles.py) : 6 herbes puis 3 sentiers ; sol net, sans fondu,
+## sentiers posés tuile par tuile. Les biomes absents gardent les tuiles des combats.
+const TILESET_WK := {
+	"Forêt": ["sylvestre_wk_herbe_1", "sylvestre_wk_herbe_2", "sylvestre_wk_herbe_fleurs", "sylvestre_wk_herbe_3",
+		"sylvestre_wk_herbe_1", "sylvestre_wk_herbe_2", "sylvestre_wk_paves_1", "sylvestre_wk_paves_2", "sylvestre_wk_paves_herbe"],
+}
 ## Poids des 6 variantes de tuile (la 1re, la plus neutre, domine).
 const TILE_WEIGHTS: Array[float] = [5.0, 4.0, 2.0, 2.0, 2.0, 1.0]
 
@@ -439,6 +445,7 @@ uniform float cloud_speed = 1.0;
 uniform vec3 path_tint = vec3(1.0);
 uniform float sharpen = 0.55;        // < 1 : mipmap plus fin (finesse du sol)
 uniform float detail = 0.30;         // force du grain fin superposé
+uniform float crisp = 0.0;           // 1 : tuiles « façon Wakfu » nettes (pas de fondu, sentiers tuile par tuile)
 varying vec3 wpos;
 global uniform vec4 iso_arena;
 global uniform float iso_arena_on;
@@ -492,10 +499,38 @@ void layer(vec2 s, vec2 dx, vec2 dy, float salt, out vec3 grass, out vec3 sand, 
 	w = a * a * a + 0.0001;
 }
 
+vec3 crisp_ground(vec2 s, vec2 dx, vec2 dy, float t) {
+	vec2 cell = floor(s);
+	vec2 f = s - cell;
+	vec2 tc = (cell + 0.5) * step_m;
+	vec4 m = texture(mask, (tc - mask_origin) / mask_size);
+	// sentier décidé par tuile (bord franc, comme les pavés de Wakfu), légèrement irrégulier
+	float pv = m.r + (hash(cell + vec2(5.0, 9.0)) - 0.5) * 0.22;
+	bool path = pv > 0.5;
+	vec3 col = path ? tile(6.0 + floor(hash(cell + vec2(17.0, 3.0)) * 2.99), f, dx, dy)
+		: tile(pick_grass(hash(cell)), f, dx, dy);
+	// léger liseré d'herbe surélevée sur le bord des pavés voisins de l'herbe
+	if (path) {
+		vec2 e = min(f, 1.0 - f);
+		float edge = 1.0 - smoothstep(0.0, 0.07, min(e.x, e.y));
+		col *= 1.0 - edge * 0.12;
+	}
+	vec4 mc = texture(mask, (wpos.xz - mask_origin) / mask_size);
+	col *= 1.0 - clamp(mc.g, 0.0, 1.0) * 0.18;          // ombre de contact, discrète
+	float big = texture(noise, wpos.xz * 0.016 + vec2(0.37, 0.11)).r;
+	col *= mix(vec3(0.95, 0.97, 0.93), vec3(1.04, 1.03, 0.97), smoothstep(0.25, 0.75, big));
+	float cl = texture(noise, wpos.xz * 0.008 + t * cloud_speed * vec2(0.0045, 0.0022)).r;
+	col *= 1.0 - smoothstep(0.56, 0.76, cl) * 0.10;
+	return arena_dim(clamp(col * vec3(1.03, 1.01, 0.95), 0.0, 1.0), wpos.xz);
+}
+
 void fragment() {
 	vec2 s = wpos.xz / step_m;
 	vec2 dx = dFdx(s) * sharpen;
 	vec2 dy = dFdy(s) * sharpen;
+	if (crisp > 0.5) {
+		ALBEDO = crisp_ground(s, dx, dy, TIME);
+	} else {
 	// Deux grilles de tuiles décalées d'une demi-tuile, fondues : plus aucun liseré de tuile visible.
 	vec3 ga; vec3 sa; float wa;
 	vec3 gb; vec3 sb; float wb;
@@ -530,6 +565,7 @@ void fragment() {
 	float lum = dot(col, vec3(0.299, 0.587, 0.114));
 	col = clamp(mix(vec3(lum), col, 1.10) * vec3(1.04, 1.01, 0.93), 0.0, 1.0);
 	ALBEDO = arena_dim(col, wpos.xz);
+	}
 }
 """
 const MASK_RES := 4                  # pixels du masque par case
@@ -541,10 +577,14 @@ static func _build_ground(t: Dictionary, _rng: RandomNumberGenerator) -> MeshIns
 	var biome: String = String(t["biome"])
 	var ts: Array = TILESET.get(biome, TILESET["Forêt"])
 	var names: Array[String] = []
-	for k: int in range(1, 7):
-		names.append("%s_ground_%02d" % [ts[0], k])
-	for k2: int in range(1, 4):
-		names.append("%s_ground_%02d" % [ts[1], k2])
+	var crisp: bool = TILESET_WK.has(biome) and ResourceLoader.exists(TILE_DIR + String((TILESET_WK[biome] as Array)[0]) + ".png")
+	if crisp:
+		names.assign(TILESET_WK[biome])
+	else:
+		for k: int in range(1, 7):
+			names.append("%s_ground_%02d" % [ts[0], k])
+		for k2: int in range(1, 4):
+			names.append("%s_ground_%02d" % [ts[1], k2])
 	var atlas_info: Dictionary = _ground_atlas(names)
 	var size: Vector2i = t["size"]
 	var cs: float = Adv3DWorld.CELL
@@ -566,7 +606,10 @@ static func _build_ground(t: Dictionary, _rng: RandomNumberGenerator) -> MeshIns
 	mat.set_shader_parameter("inset", TILE_INSET)
 	mat.set_shader_parameter("cloud_speed", 0.0 if GfxQuality.low() else 1.0)
 	# Sentier de terre battue en forêt (tuiles de sable assombries et réchauffées).
-	mat.set_shader_parameter("path_tint", Vector3(0.86, 0.76, 0.60) if biome == "Forêt" else Vector3(1.0, 1.0, 1.0))
+	mat.set_shader_parameter("path_tint", Vector3(0.86, 0.76, 0.60) if biome == "Forêt" and not crisp else Vector3(1.0, 1.0, 1.0))
+	mat.set_shader_parameter("crisp", 1.0 if crisp else 0.0)
+	if crisp:
+		mat.set_shader_parameter("inset", 0.02)
 	var pm := PlaneMesh.new()
 	pm.size = world_size
 	var mi := MeshInstance3D.new()
@@ -647,16 +690,16 @@ static func make_environment(parent: Node, background: Variant = null) -> void:
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 0.9
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.12
-	env.adjustment_contrast = 1.08
-	env.adjustment_brightness = 1.02
+	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.0
+	env.adjustment_brightness = 1.07
 	# Étalonnage chaud : ombres légèrement bleutées, tons moyens et clairs dorés (lumière de fin d'après-midi).
 	var grad := Gradient.new()
 	grad.set_offset(0, 0.0)
-	grad.set_color(0, Color(0.02, 0.03, 0.07))
+	grad.set_color(0, Color(0.07, 0.07, 0.10))
 	grad.set_offset(1, 1.0)
 	grad.set_color(1, Color(1.0, 0.97, 0.88))
-	grad.add_point(0.5, Color(0.53, 0.50, 0.44))
+	grad.add_point(0.5, Color(0.56, 0.53, 0.46))
 	var cc := GradientTexture1D.new()
 	cc.gradient = grad
 	cc.width = 256
@@ -677,8 +720,8 @@ static func make_environment(parent: Node, background: Variant = null) -> void:
 	parent.add_child(layer)
 	var g := Gradient.new()
 	g.set_color(0, Color(1.0, 0.95, 0.80, 0.0))
-	g.set_color(1, Color(0.02, 0.05, 0.03, 0.55))
-	g.add_point(0.62, Color(0.0, 0.0, 0.0, 0.0))
+	g.set_color(1, Color(0.02, 0.05, 0.03, 0.20))
+	g.add_point(0.75, Color(0.0, 0.0, 0.0, 0.0))
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
 	gt.fill = GradientTexture2D.FILL_RADIAL
@@ -946,6 +989,8 @@ static func _build_decor(t: Dictionary, rng: RandomNumberGenerator) -> Node3D:
 const DECALS_FIELD := ["herbe_1", "herbe_2", "herbe_3", "herbe_1", "trefles", "mousse", "paquerettes", "feuilles", "champignons"]
 const DECALS_PATH := ["sentier", "cailloux", "pietine", "sentier"]
 const DECALS_EDGE := ["racines", "feuilles", "mousse", "champignons"]
+## Sol net « façon Wakfu » : seulement des taches claires (fleurs, trèfles), jamais de terre sombre sur l'herbe.
+const DECALS_FIELD_WK := ["paquerettes", "trefles", "paquerettes"]
 ## Taches qui détonnent dans une Nation (scarabées bleus des Sables, feuilles rousses sur la neige des Cimes).
 const DECALS_SKIP := {"sables": ["champignons"], "cimes": ["feuilles"]}
 
@@ -964,6 +1009,7 @@ static func decal_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 	var paths: Dictionary = t["paths"]
 	var hamlet: Dictionary = hamlet_cells(t)
 	var cs: float = Adv3DWorld.CELL
+	var wk: bool = TILESET_WK.has(String(t["biome"]))
 	for cy: int in range(size.y):
 		for cx: int in range(size.x):
 			var c := Vector2i(cx, cy)
@@ -971,7 +1017,12 @@ static func decal_list(t: Dictionary, rng: RandomNumberGenerator) -> Array:
 				continue
 			var list: Array = DECALS_FIELD
 			var p: float = 0.30
-			if paths.has(c):
+			if wk:
+				if paths.has(c) or rng.randf() >= 0.12:
+					continue
+				list = DECALS_FIELD_WK
+				p = 1.0
+			elif paths.has(c):
 				list = DECALS_PATH
 				p = 0.16
 			else:
