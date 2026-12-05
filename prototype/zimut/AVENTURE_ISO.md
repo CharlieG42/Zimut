@@ -202,3 +202,14 @@ Tests : `tests/test_iso_peint.gd` ; captures : `tests/shot_iso_peint.gd -- <doss
 - Ambiance plus claire et plus chaude partout : luminosité +5 %, contraste neutre, ombres relevées, vignette
   très légère. Grille de combat en traits sombres sur ce sol clair.
 - Les autres Nations s'ajoutent avec une planche `<nation>_tuiles.png` et une entrée dans `TILESET_WK`.
+
+## Décor « façon Wakfu » (Sylve)
+
+- Planches `prompts_sprites/decors_wk/sylvestre_vegetation.*` et `sylvestre_elements.*` (grilles 5 × 5) découpées
+  par `tools/decor_wk.py` → `assets/sprites/decor/sylve_wk/` (mêmes noms de rôle que les autres Nations, plus
+  `maison_2` et `caisses`). Planches reçues en petit format : éléments agrandis ×2 avec accentuation douce.
+- La Forêt n'utilise plus que ce décor dessiné (plus de mélange avec les sprites peints de la Sylve) ; contour
+  du shader réduit (les images sont déjà encrées) ; pas de taches de sol peintes sur ce sol net.
+- Planches à déposer en fichier image (pas en texte ni en base64 : l'envoi par le connecteur les abîme).
+- Héros : pieds recalés sur le sol une fois l'animation lancée (l'AABB des maillages à squelette est celle de la
+  pose de liaison ; certains héros avaient les jambes sous terre).

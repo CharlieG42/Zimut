@@ -60,7 +60,7 @@ func _run() -> void:
 		var nat: String = String(IW.NATION_DIR[biome])
 		var missing: Array[String] = []
 		for r: String in roles:
-			if IW.decor_texture(nat + "/" + r) == null:
+			if IW.decor_texture(nat + "/" + r) == null and not (r == "champignons" and IW.decor_texture(nat + "/souche_champignons") != null):
 				missing.append(r)
 		ck(missing.is_empty(), "nation %s (%s) : éléments de base présents %s" % [nat, biome, str(missing)])
 		var trees: Array = IW.decor_choices(biome, "tree")
@@ -70,7 +70,7 @@ func _run() -> void:
 	var has_sylve: bool = false
 	for ch: Array in forest:
 		has_sylve = has_sylve or String(ch[0]).begins_with("sylve/")
-	ck(has_sylve and String(forest[0][0]).begins_with("sylvestre/"), "Forêt : Sylvestre + Sylve mêlées")
+	ck(not has_sylve and String(forest[0][0]).begins_with("sylve_wk/"), "Forêt : décor dessiné façon Wakfu seul (pas de mélange de styles)")
 	ck(String(IW.decor_choices("Donjon", "tree")[0][0]).begins_with("sylve/"), "biome sans nation → repli Sylve")
 	# Hameaux : bâtisses sur des obstacles proches des lieux (passage et combat inchangés).
 	var ham: Dictionary = IW.hamlet_cells(t)
@@ -88,9 +88,8 @@ func _run() -> void:
 
 	# Planches « végétation » et « sol » (Sylvestre, Brasier) : champs autour des hameaux, taches de sol.
 	for biome2: String in ["Forêt", "Brasier"]:
-		var nat2: String = String(IW.NATION_DIR[biome2])
 		ck(IW.nation_has(biome2, "farm"), "%s : champs, meules et clôtures disponibles" % biome2)
-		ck(IW.decor_texture(nat2 + "/sol/herbe_1") != null and IW.decor_texture(nat2 + "/sol/sentier") != null, "%s : taches de sol présentes" % biome2)
+	ck(IW.decor_texture("brasier/sol/herbe_1") != null and IW.decor_texture("brasier/sol/sentier") != null, "Brasier : taches de sol présentes")
 	var farm_n: int = 0
 	for v: Variant in ham.values():
 		if String(v).begins_with("farm"):
@@ -107,13 +106,13 @@ func _run() -> void:
 			on_path += 1
 		if not IW.in_zone(t, cc):
 			bad += 1
-	ck(decals.size() > 100, "taches de sol semées (%d, dont %d sur les sentiers)" % [decals.size(), on_path])
+	ck(decals.is_empty(), "Sylve façon Wakfu : sol net, sans taches peintes (%d)" % decals.size())
 	ck(bad == 0, "taches de sol dans la zone")
 	# Sol « façon Wakfu » de la Sylve : tuiles de la planche sols, sol net.
 	ck(IW.TILESET_WK.has("Forêt") and ResourceLoader.exists("res://assets/sprites/tiles/sylvestre_wk_herbe_1.png"), "tuiles de sol façon Wakfu de la Sylve")
 	ck(on_path == 0, "sol net : pas de taches sur les pavés")
 	var wd: Node3D = IW.build("foret_sylve")
-	ck(wd.find_child("GroundDecals", true, false) != null and wd.find_child("GroundDecals", true, false).get_child_count() >= 2, "couche de taches de sol construite")
+	ck(wd.find_child("GroundDecals", true, false) != null, "couche de taches de sol présente")
 	wd.free()
 	ck(IW.decal_list({"biome": "Donjon", "size": Vector2i(4, 4), "obstacles": {}, "paths": {}, "pois": [], "voids": {}}, r4).is_empty(), "pas de taches sans planche « sol »")
 	IW.set_arena(0.0, 0.0, 15.0, 15.0)

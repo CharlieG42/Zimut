@@ -92,6 +92,9 @@ static func from_sprite(tex: Texture2D, h: float = 1.5) -> AdvIsoActor:
 	return a
 
 
+const FOOT_Y := 0.07                  # hauteur de l'os de pied (cheville / orteils) au-dessus du sol
+
+
 static func _scene(path: String) -> PackedScene:
 	if not _packed.has(path):
 		_packed[path] = load(path) as PackedScene if ResourceLoader.exists(path) else null
@@ -260,6 +263,39 @@ func set_moving(amount: float) -> void:
 			_ap.speed_scale = 1.0
 	if want == _walk and _idle == "" and amount <= 0.08:
 		_ap.speed_scale = 0.0          # Zimut n'a qu'une marche : figée au repos
+
+
+func _ready() -> void:
+	if not is_static:
+		# l'AABB des maillages à squelette est celle de la pose de liaison : une fois l'animation lancée, on
+		# recale les pieds sur le sol (sinon certains héros ont les jambes sous terre)
+		get_tree().create_timer(0.25).timeout.connect(_ground_feet)
+
+
+## Pose les pieds au sol : l'os de pied le plus bas (pose d'attente) à FOOT_Y au-dessus de y = 0.
+func _ground_feet() -> void:
+	if _inst == null or not is_inside_tree():
+		return
+	var sks: Array = _inst.find_children("*", "Skeleton3D", true, false)
+	if sks.is_empty():
+		return
+	var sk: Skeleton3D = sks[0]
+	var inv: Transform3D = global_transform.affine_inverse()
+	var lo: float = 1e9
+	var lo_any: float = 1e9
+	for b: int in range(sk.get_bone_count()):
+		var y: float = (inv * (sk.global_transform * sk.get_bone_global_pose(b)).origin).y
+		lo_any = minf(lo_any, y)
+		var nm: String = sk.get_bone_name(b).to_lower()
+		if nm.contains("pied") or nm.contains("foot") or nm.contains("toe"):
+			lo = minf(lo, y)
+	if lo > 1e8:
+		lo = lo_any
+	var dy: float = FOOT_Y - lo
+	if absf(dy) < 0.02 or absf(dy) > height * 0.5:
+		return
+	_inst.position.y += dy
+	_base_y += dy
 
 
 func _process(delta: float) -> void:
