@@ -213,3 +213,20 @@ Tests : `tests/test_iso_peint.gd` ; captures : `tests/shot_iso_peint.gd -- <doss
 - Planches à déposer en fichier image (pas en texte ni en base64 : l'envoi par le connecteur les abîme).
 - Héros : pieds recalés sur le sol une fois l'animation lancée (l'AABB des maillages à squelette est celle de la
   pose de liaison ; certains héros avaient les jambes sous terre).
+
+## Planches v3 de la Sylve : village, grands bâtiments, sites, donjons
+
+- `tools/decor_wk.py` lit toutes les planches `prompts_sprites/decors_wk/sylvestre_*` présentes (végétation_v3
+  et village prioritaires sur les premières, grands_batiments, sites, donjons 4 × 4) → `decor/sylve_wk/`.
+  Plaques de sable retirées sous la végétation ; pierre rose saumon ramenée au beige-gris (sites, pont,
+  escalier, arche, mausolée). Les grands bâtiments gardent leur **parvis**.
+- **Grands bâtiments** (église, auberge, moulin, bibliothèque, manoir…) : un par lieu quand un bloc de 2 × 2
+  obstacles existe à moins de 5 cases (jamais devant le marqueur) ; la carte (7,9 m) a son pied à l'angle
+  avant du bloc, les 3 autres cases n'ont pas de décor. Passage et combats inchangés (toujours des obstacles).
+- **Sites** (cimetière, carrière, cercle de pierres, campement, ruines, cascade…) : jusqu'à 5 blocs 2 × 2 en
+  lisière (hors zone, sans effet sur le jeu) ou dans les massifs, espacés ; plus 5 petits sites (tombe, crypte,
+  mine, source, autel) sur des obstacles isolés.
+- **Entrées de donjon** : chaque donjon prend une entrée dessinée (choix stable d'après sa case), la forteresse
+  pour le donjon final de la Nation, la version fermée (grille, chaînes, sceau) tant qu'il est verrouillé.
+  L'étiquette du marqueur reste. Nations sans planche : marqueur 3D habituel.
+- Capture : `tests/shot_iso_lieux.gd` (grand bâtiment, site, donjon).

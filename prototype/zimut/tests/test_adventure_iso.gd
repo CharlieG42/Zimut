@@ -76,6 +76,9 @@ func _run() -> void:
 	var ham: Dictionary = IW.hamlet_cells(t)
 	var on_obstacles: bool = true
 	for hc: Vector2i in ham.keys():
+		var hv0: String = String(ham[hc])
+		if hv0.begins_with("site") or hv0 == "skip":
+			continue    # sites : lisière hors zone ou massif (une case libre tolérée sous le parvis)
 		on_obstacles = on_obstacles and (t["obstacles"] as Dictionary).has(hc)
 	ck((t["pois"] as Array).is_empty() or ham.size() > 0, "hameaux autour des lieux (%d bâtisses)" % ham.size())
 	ck(on_obstacles, "les bâtisses remplacent des obstacles (rien de nouveau à contourner)")
@@ -108,6 +111,30 @@ func _run() -> void:
 			bad += 1
 	ck(decals.is_empty(), "Sylve façon Wakfu : sol net, sans taches peintes (%d)" % decals.size())
 	ck(bad == 0, "taches de sol dans la zone")
+	# Planches v3 : grands bâtiments (2 × 2), sites, entrées de donjon
+	var tf: Dictionary = AT.zone_terrain("foret_sylve")
+	var hf: Dictionary = IW.hamlet_cells(tf)
+	var n_grand: int = 0
+	var n_site: int = 0
+	var grand_ok: bool = true
+	for hc2: Vector2i in hf.keys():
+		var hv: String = String(hf[hc2])
+		if hv.begins_with("grand"):
+			n_grand += 1
+			for k: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+				grand_ok = grand_ok and (tf["obstacles"] as Dictionary).has(hc2 + k) and (k == Vector2i.ZERO or String(hf.get(hc2 + k, "")) == "skip")
+		elif hv.begins_with("site"):
+			n_site += 1
+	ck(n_grand > 0 and grand_ok, "grands bâtiments sur 2 × 2 cases d'obstacles (%d)" % n_grand)
+	ck(n_site > 0, "sites posés (cimetière, carrière… : %d)" % n_site)
+	ck(IW.dungeon_entry("Forêt", "12,7", false, false).begins_with("sylve_wk/donjon_"), "entrée de donjon dessinée")
+	ck(IW.dungeon_entry("Forêt", "12,7", true, false) == "sylve_wk/donjon_forteresse", "donjon final : forteresse")
+	var closed_ok: bool = false
+	for kk: String in ["1,1", "2,3", "5,8", "9,4", "13,2", "7,7", "3,9", "11,11"]:
+		closed_ok = closed_ok or IW.dungeon_entry("Forêt", kk, false, true).ends_with("_ferme")
+	ck(closed_ok, "donjon verrouillé : version fermée")
+	ck(IW.dungeon_entry("Marées", "12,7", false, false) == "", "Nation sans planche donjons : marqueur habituel")
+
 	# Sol « façon Wakfu » de la Sylve : tuiles de la planche sols, sol net.
 	ck(IW.TILESET_WK.has("Forêt") and ResourceLoader.exists("res://assets/sprites/tiles/sylvestre_wk_herbe_1.png"), "tuiles de sol façon Wakfu de la Sylve")
 	ck(on_path == 0, "sol net : pas de taches sur les pavés")
