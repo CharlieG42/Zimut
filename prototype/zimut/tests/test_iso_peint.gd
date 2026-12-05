@@ -32,6 +32,8 @@ func _run() -> void:
 	gm.active_save = {"adventure_view": "open3d"}
 	ck(not BA.is_painted(Z), "vue 3D : pas d'île peinte (zone générée)")
 	gm.active_save = {"adventure_view": "iso"}
+	ck(not BA.is_painted("brasier_cendres"), "par défaut, Cendres en carte dessinée façon Wakfu (pas l'île peinte)")
+	gm.active_save = {"adventure_view": "iso", "iso_peint": true}
 	ck(BA.is_painted(Z), "vue iso : île peinte active")
 	ck(not BA.is_painted("foret_sylve"), "la Sylve garde sa carte générée")
 	var t: Dictionary = AT.zone_terrain(Z)

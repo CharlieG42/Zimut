@@ -34,9 +34,16 @@ static func def(zone_id: String) -> Dictionary:
 	if view == "map":
 		return raw(zone_id)
 	# … ou dans la vue Iso pour les Nations qui ont une île peinte (combat sur la carte compris).
-	if view == "iso" and PAINTED_BOARDS.has(zone_id) and FileAccess.file_exists(DIR + String(PAINTED_BOARDS[zone_id]) + ".json"):
+	if view == "iso" and painted_iso(zone_id):
 		return raw(zone_id)
 	return {}
+
+
+## Vue Iso : l'île peinte est-elle utilisée pour cette zone ? Seulement si la partie l'a choisie (bouton « Île
+## peinte » de la vue Iso, clé de sauvegarde iso_peint) ; sinon carte générée façon Wakfu comme les autres Nations.
+static func painted_iso(zone_id: String) -> bool:
+	return PAINTED_BOARDS.has(zone_id) and bool(_gm().active_save.get("iso_peint", false)) \
+		and FileAccess.file_exists(DIR + String(PAINTED_BOARDS[zone_id]) + ".json")
 
 
 static func _view() -> String:
@@ -105,7 +112,7 @@ static var _stem_cache: Dictionary = {}
 
 static func file_stem(zone_id: String) -> String:
 	var variant: String = _variant()
-	var iso_painted: bool = _view() == "iso" and PAINTED_BOARDS.has(zone_id)
+	var iso_painted: bool = _view() == "iso" and painted_iso(zone_id)
 	if iso_painted:
 		return String(PAINTED_BOARDS[zone_id])
 	var ck: String = variant + "|" + zone_id

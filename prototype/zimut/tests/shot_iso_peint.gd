@@ -25,6 +25,7 @@ func _boot() -> void:
 	pm.rebuild_team(data, ["Sylvain", "Chasseur", "Tank"])
 	data["campaign_mode"] = "adventure"
 	data["adventure_view"] = "iso"
+	data["iso_peint"] = true
 	var adv: Dictionary = pm.adventure_state(data)
 	gm.active_save = data
 	pm.adventure_unlock_zone(adv, "brasier_cendres")

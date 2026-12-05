@@ -230,3 +230,20 @@ Tests : `tests/test_iso_peint.gd` ; captures : `tests/shot_iso_peint.gd -- <doss
   pour le donjon final de la Nation, la version fermée (grille, chaînes, sceau) tant qu'il est verrouillé.
   L'étiquette du marqueur reste. Nations sans planche : marqueur 3D habituel.
 - Capture : `tests/shot_iso_lieux.gd` (grand bâtiment, site, donjon).
+
+## Les 10 Nations façon Wakfu
+
+- Planches Mistral des 9 autres Nations découpées (`tools/sol_tuiles.py <nation>`, `tools/decor_wk.py <nation>`) :
+  `assets/sprites/decor/<nation>_wk/*.webp` (WebP : ≈ 4 Mo par Nation dans le dépôt au lieu de 20) et
+  `assets/sprites/tiles/<nation>_wk_*.png`. Le jeu les prend automatiquement (`nation_dir`, `tileset_wk`).
+- Découpe robuste : ordre de lecture réel des objets (rangées décalées, objets en trop en fin de planche,
+  colonnes soudées par les parvis, étiquettes « [2×2] » et traits de grille effacés), grille régulière en repli ;
+  plaques grises retirées sous la végétation des Ombres, losanges au trait fin retirés (Ombres, Marées).
+- Tuiles : dégradé interne aplati (plus de rayures une fois répétées), bord sombre rogné, variantes harmonisées.
+- **Sol en zones** : les variantes d'une Nation forment des plaques (bruit lent) au lieu d'un damier, avec des
+  tuiles fleuries en touches rares. **Mélanges entre Nations** (`TILESET_WK`) : herbe fleurie des Rouages dans la
+  Sylve, herbe de la Sylve dans les Rouages, sable des Dunes sur les Côtes des Marées, terre des Marées dans le
+  Désert, herbes sèches dans le Brasier…
+- **Terres de Cendre** : carte dessinée façon Wakfu par défaut, comme les autres Nations ; le bouton « 🎨 Île
+  peinte » de la vue Iso rebascule sur l'île peinte (clé de sauvegarde `iso_peint`), « 🗺 Carte dessinée » revient.
+- Absents des planches : l'école de magie des Ombres (la famille pioche dans les autres grands bâtiments).
