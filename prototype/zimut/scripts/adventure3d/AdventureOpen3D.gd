@@ -989,6 +989,7 @@ func _build_hud() -> void:
 	_map_btn.pressed.connect(_cycle_map_mode)
 	map_box.add_child(_map_btn)
 	_minimap = Adv3DMinimap.new()
+	_minimap.player_portrait = _explorer_portrait()
 	_minimap.size_flags_horizontal = Control.SIZE_SHRINK_END
 	map_box.add_child(_minimap)
 	_minimap.tapped.connect(_open_full_map)
@@ -1223,6 +1224,7 @@ func _open_full_map() -> void:
 	prow.add_child(_full_map_prog_bar)
 	# Onglet 0 : la carte de l'instance courante (la nation), plein écran, avec légende.
 	_full_map_big = Adv3DMinimap.new()
+	_full_map_big.player_portrait = _explorer_portrait()
 	_full_map_big.full = true
 	_full_map_big.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_full_map_big.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1408,3 +1410,8 @@ func _close_modal() -> void:
 	_full_map_prog_lbl = null
 	_full_map_prog_bar = null
 	_full_map_tab_btn = null
+
+
+## Visage du héros explorateur pour le repère « Vous » de la carte.
+func _explorer_portrait() -> Texture2D:
+	return Portraits.get_texture({"classe": manager.hero_class(), "team": "player", "entity_type": "Player"})

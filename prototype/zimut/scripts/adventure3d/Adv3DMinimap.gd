@@ -21,6 +21,8 @@ var _pois: Array = []            # [{cell, color, done}]
 var _gates: Array = []           # [{cell, open}]
 var _mobs: Array = []            # [Vector2i]
 var _player: Vector2 = Vector2.ZERO   # en cases (flottant)
+## Portrait du héros explorateur (repère « Vous » : épingle ronde avec son visage) ; null = épingle unie.
+var player_portrait: Texture2D = null
 var _yaw: float = 0.0
 
 
@@ -172,16 +174,9 @@ func _draw() -> void:
 		_icon_mob(mp, sz)
 	if full:
 		_draw_gate_labels(origin, cell)
-	# joueur : triangle orienté selon la caméra
+	# joueur : épingle avec le visage du héros
 	var pl: Vector2 = origin + _player * cell
-	var fwd := Vector2(-sin(_yaw), -cos(_yaw))
-	var side := Vector2(-fwd.y, fwd.x)
-	var r: float = maxf(cell * 1.7, 11.0) if not full else clampf(cell * 1.4, 18.0, 48.0)   # V452 : triangle du joueur plus gros
-	var tri: PackedVector2Array = [pl + fwd * r, pl - fwd * r * 0.7 + side * r * 0.65, pl - fwd * r * 0.7 - side * r * 0.65]
-	draw_colored_polygon(tri, Color(1.0, 0.92, 0.25))
-	var outline: PackedVector2Array = tri.duplicate()
-	outline.append(tri[0])
-	draw_polyline(outline, Color(0.1, 0.1, 0.1), 2.0)
+	_draw_player_pin(pl, maxf(cell * 1.2, 9.0) if not full else clampf(cell * 1.1, 16.0, 30.0))
 	if full:
 		_draw_legend(Vector2(pad.x + 10.0, size.y - legend_h + 6.0))
 
@@ -213,16 +208,9 @@ func _draw_round(pad: Vector2) -> void:
 	for m: Vector2i in _mobs:
 		var mp: Vector2 = map_origin + (Vector2(m) + Vector2(0.5, 0.5)) * cell
 		_icon_mob(mp, sz)
-	# joueur : triangle orienté selon la caméra
+	# joueur : épingle avec le visage du héros
 	var pl: Vector2 = map_origin + _player * cell
-	var fwd := Vector2(-sin(_yaw), -cos(_yaw))
-	var side_v := Vector2(-fwd.y, fwd.x)
-	var r: float = maxf(cell * 1.7, 11.0)
-	var tri: PackedVector2Array = [pl + fwd * r, pl - fwd * r * 0.7 + side_v * r * 0.65, pl - fwd * r * 0.7 - side_v * r * 0.65]
-	draw_colored_polygon(tri, Color(1.0, 0.92, 0.25))
-	var outline: PackedVector2Array = tri.duplicate()
-	outline.append(tri[0])
-	draw_polyline(outline, Color(0.1, 0.1, 0.1), 2.0)
+	_draw_player_pin(pl, maxf(cell * 1.6, 11.0))
 	# anneau doré
 	draw_arc(center, rad - 1.5, 0.0, TAU, 64, Color(0.85, 0.72, 0.35, 0.95), 3.0)
 
@@ -290,7 +278,7 @@ func _draw_legend(top_left: Vector2) -> void:
 			"mob":
 				_icon_mob(c, 22.0)
 			"player":
-				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -18), c + Vector2(14, 13), c + Vector2(-14, 13)]), Color(1.0, 0.92, 0.25))
+				_draw_player_pin(c + Vector2(0, 12), 12.0)
 			_:
 				if String(it[0]) == "dungeon_locked":
 					_icon_poi("dungeon", c, 22.0, false, true)
@@ -411,3 +399,18 @@ func _icon_mob(c: Vector2, sz: float) -> void:
 	_poly([c + Vector2(r * 0.9, -r * 0.35), c + Vector2(r * 0.55, -r * 1.35), c + Vector2(r * 0.2, -r * 0.7)], Color(0.95, 0.12, 0.12))
 	draw_circle(c + Vector2(-r * 0.35, -r * 0.05), r * 0.2, Color(0.05, 0.02, 0.02))
 	draw_circle(c + Vector2(r * 0.35, -r * 0.05), r * 0.2, Color(0.05, 0.02, 0.02))
+
+## Repère du joueur : épingle (pointe sur sa case) coiffée d'un médaillon avec le visage du héros.
+func _draw_player_pin(pl: Vector2, r: float) -> void:
+	var c: Vector2 = pl - Vector2(0.0, r * 1.25)
+	draw_circle(pl, r * 0.42, Color(0.0, 0.0, 0.0, 0.28))                       # ombre au sol
+	draw_colored_polygon(PackedVector2Array([pl, c + Vector2(-r * 0.62, r * 0.55), c + Vector2(r * 0.62, r * 0.55)]), Color(0.98, 0.96, 0.90))
+	draw_circle(c, r * 1.05, Color(0.98, 0.96, 0.90))                            # anneau clair
+	draw_circle(c, r * 0.88, Color(0.20, 0.45, 0.85))                            # fond bleu de l'équipe
+	if player_portrait != null:
+		var reg: Rect2 = Portraits.head_region(player_portrait)
+		var side: float = r * 1.24
+		draw_texture_rect_region(player_portrait, Rect2(c - Vector2(side, side) * 0.5, Vector2(side, side)), reg)
+	else:
+		draw_circle(c, r * 0.36, Color(0.98, 0.96, 0.90))
+	draw_arc(c, r * 1.05, 0.0, TAU, 32, Color(0.10, 0.10, 0.12), 2.0)

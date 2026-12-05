@@ -27,6 +27,8 @@ signal state_changed()
 signal turn_timer_ticked()
 
 const GRID_SIZE        := 10         # V73 : plateaux 10 × 10 (8 × 8 auparavant)
+## Côté du plateau en cours : GRID_SIZE en Tactique ; la vue Iso l'agrandit (plateau de forme libre).
+var grid_size: int = GRID_SIZE
 const CELL_SIZE        := Vector2i(140, 140)   # conservé pour compatibilité
 const CELL_HALF_OFFSET := Vector2i(70, 70)
 
@@ -169,9 +171,9 @@ func get_enemies_data() -> Array:
 
 func init_grid() -> void:
 	grid = []
-	for _y: int in range(GRID_SIZE):
+	for _y: int in range(grid_size):
 		var row: Array = []
-		for _x: int in range(GRID_SIZE):
+		for _x: int in range(grid_size):
 			row.append(null)
 		grid.append(row)
 	_generate_obstacles()
@@ -257,9 +259,9 @@ func _generate_obstacles() -> void:
 		shape_pool.append(bs)
 	board_shape = shape_pool[_rng.randi_range(0, shape_pool.size() - 1)]
 	if board_shape != "square":
-		for vc: Vector2i in shape_void_cells(board_shape, GRID_SIZE, _rng.randi_range(0, 7)):
+		for vc: Vector2i in shape_void_cells(board_shape, grid_size, _rng.randi_range(0, 7)):
 			obstacles[vc] = "void"
-		if not _all_free_connected() or GRID_SIZE * GRID_SIZE - obstacles.size() < GRID_SIZE * GRID_SIZE * 9 / 16:
+		if not _all_free_connected() or grid_size * grid_size - obstacles.size() < grid_size * grid_size * 9 / 16:
 			obstacles = {}
 			board_shape = "square"
 	var void_count: int = obstacles.size()
@@ -280,7 +282,7 @@ func _generate_obstacles() -> void:
 	var attempts: int = 0
 	while obstacles.size() - void_count < wanted and attempts < 300:
 		attempts += 1
-		var c := Vector2i(_rng.randi_range(0, GRID_SIZE - 1), _rng.randi_range(0, GRID_SIZE - 1))
+		var c := Vector2i(_rng.randi_range(0, grid_size - 1), _rng.randi_range(0, grid_size - 1))
 		if forbidden.has(c) or obstacles.has(c):
 			continue
 		obstacles[c] = "tree" if _rng.randf() < tree_chance else "rock"
@@ -294,8 +296,8 @@ const DECOR_OBSTACLES: int = 0
 
 func _all_free_connected() -> bool:
 	var start := Vector2i(-1, -1)
-	for y: int in range(GRID_SIZE):
-		for x: int in range(GRID_SIZE):
+	for y: int in range(grid_size):
+		for x: int in range(grid_size):
 			var candidate := Vector2i(x, y)
 			if not obstacles.has(candidate):
 				start = candidate
@@ -313,11 +315,11 @@ func _all_free_connected() -> bool:
 			if _in_bounds(n) and not obstacles.has(n) and not seen.has(n):
 				seen[n] = true
 				queue.append(n)
-	return seen.size() == GRID_SIZE * GRID_SIZE - obstacles.size()
+	return seen.size() == grid_size * grid_size - obstacles.size()
 
 
 func _in_bounds(pos: Vector2i) -> bool:
-	return pos.x >= 0 and pos.x < GRID_SIZE and pos.y >= 0 and pos.y < GRID_SIZE
+	return pos.x >= 0 and pos.x < grid_size and pos.y >= 0 and pos.y < grid_size
 
 
 func _is_valid(pos: Vector2i) -> bool:
@@ -364,8 +366,8 @@ func _base_entity(ename: String, etype: String, team: String, classe: String, le
 ## Alliés et ennemis partagent le même espace de déploiement et peuvent être mêlés.
 func _random_spawn_positions(count: int) -> Array[Vector2i]:
 	var candidates: Array[Vector2i] = []
-	for y: int in range(GRID_SIZE):
-		for x: int in range(GRID_SIZE):
+	for y: int in range(grid_size):
+		for x: int in range(grid_size):
 			var pos := Vector2i(x, y)
 			if not obstacles.has(pos):
 				candidates.append(pos)
@@ -890,7 +892,7 @@ func glyph_at(cell: Vector2i) -> Array:
 
 func _resolve_glyph(caster: Dictionary, spell: Dictionary, p: Dictionary, cell: Vector2i) -> String:
 	var cells: Array[Vector2i] = []
-	for c: Vector2i in Combat.zone_cells(cell, int(p["zone_r"]), String(p["zone_shape"]), GRID_SIZE):
+	for c: Vector2i in Combat.zone_cells(cell, int(p["zone_r"]), String(p["zone_shape"]), grid_size):
 		if not obstacles.has(c):
 			cells.append(c)
 	var mine: Array = glyphs_of(caster)
@@ -1669,11 +1671,11 @@ func get_aoe_cells(caster: Dictionary, spell: Dictionary, cell: Vector2i) -> Arr
 	# V110 : Déclencheur sur une bombe -> la zone d'impact de l'explosion est prévisualisée.
 	if String(p["kind"]) == "trigger" and trigger_kind(caster, cell) == "bomb":
 		var bm: Dictionary = entity_at(cell)
-		out = Combat.zone_cells(cell, int(bm.get("bomb_radius", BOMB_RADIUS)), "diamond", GRID_SIZE)
+		out = Combat.zone_cells(cell, int(bm.get("bomb_radius", BOMB_RADIUS)), "diamond", grid_size)
 		return out
 	match String(p["aoe"]):
 		"zone":
-			out = Combat.zone_cells(cell, int(p["zone_r"]), String(p["zone_shape"]), GRID_SIZE)
+			out = Combat.zone_cells(cell, int(p["zone_r"]), String(p["zone_shape"]), grid_size)
 		"adjacent_enemies":
 			for d: Vector2i in Combat.DIRS:
 				if _in_bounds(cpos + d):
@@ -1815,7 +1817,7 @@ func _attack_targets(caster: Dictionary, p: Dictionary, cell: Vector2i, spell: D
 	var cpos: Vector2i = pos_of(caster)
 	match String(p["aoe"]):
 		"zone":
-			var cells: Array[Vector2i] = Combat.zone_cells(cell, int(p["zone_r"]), String(p["zone_shape"]), GRID_SIZE)
+			var cells: Array[Vector2i] = Combat.zone_cells(cell, int(p["zone_r"]), String(p["zone_shape"]), grid_size)
 			for e: Dictionary in enemies_of(caster):
 				if cells.has(pos_of(e)):
 					out.append(e)
@@ -2245,7 +2247,7 @@ func _beacon_replicas(caster: Dictionary, spell: Dictionary, p: Dictionary, cell
 	if beacons.is_empty():
 		return {}
 	# Déclenchement : la zone d'origine doit toucher au moins une balise.
-	var hit_cells: Array[Vector2i] = Combat.zone_cells(cell, int(p["zone_r"]), String(p["zone_shape"]), GRID_SIZE)
+	var hit_cells: Array[Vector2i] = Combat.zone_cells(cell, int(p["zone_r"]), String(p["zone_shape"]), grid_size)
 	var triggered: bool = false
 	for b: Dictionary in beacons:
 		if hit_cells.has(pos_of(b)):
@@ -2258,7 +2260,7 @@ func _beacon_replicas(caster: Dictionary, spell: Dictionary, p: Dictionary, cell
 		var bpos: Vector2i = pos_of(b2)
 		if bpos == cell:
 			continue   # la zone d'origine est déjà centrée sur cette balise
-		var rep_cells: Array[Vector2i] = Combat.zone_cells(bpos, int(p["zone_r"]), String(p["zone_shape"]), GRID_SIZE)
+		var rep_cells: Array[Vector2i] = Combat.zone_cells(bpos, int(p["zone_r"]), String(p["zone_shape"]), grid_size)
 		for e: Dictionary in enemies_of(caster):
 			# Un ennemi est touché autant de fois que de zones qui le couvrent (origine + une par balise).
 			if rep_cells.has(pos_of(e)) and is_alive(e) and not bool(e.get("beacon", false)):
@@ -2391,7 +2393,7 @@ func _turret_fire(owner: Dictionary, tw: Dictionary) -> bool:
 
 ## Explosion en croix (5 cases) : touche les ennemis de `owner`.
 func _blast(owner: Dictionary, center: Vector2i, base: float, label: String) -> int:
-	var cells: Array[Vector2i] = Combat.zone_cells(center, 1, "diamond", GRID_SIZE)
+	var cells: Array[Vector2i] = Combat.zone_cells(center, 1, "diamond", grid_size)
 	fx.emit("cast", {"caster": owner, "spell": label, "kind": "attack", "dtype": "phys",
 		"from": center, "to": center, "ranged": true, "cells": cells})
 	var total: int = 0
@@ -2568,7 +2570,7 @@ func _mech_explode(owner: Dictionary, bomb: Dictionary) -> void:
 	var base: float = (34.0 + float(owner["level"]) * 1.0) / 1.8 * float(bomb.get("bomb_mult", 1.0)) * BOMB_LEVEL_MULT[blv - 1]
 	var radius: int = int(bomb.get("bomb_radius", BOMB_RADIUS))
 	var st_id: String = String(bomb.get("bomb_status", ""))
-	var cells: Array[Vector2i] = Combat.zone_cells(center, radius, "diamond", GRID_SIZE)
+	var cells: Array[Vector2i] = Combat.zone_cells(center, radius, "diamond", grid_size)
 	fx.emit("cast", {"caster": owner, "spell": "Explosion", "kind": "attack", "dtype": "phys",
 		"from": center, "to": center, "ranged": true, "cells": cells})
 	var dealt: int = 0
@@ -2733,8 +2735,8 @@ func _resolve_revive(caster: Dictionary, _spell: Dictionary, p: Dictionary) -> S
 	var spot := Vector2i(-1, -1)
 	var cpos: Vector2i = pos_of(caster)
 	var best: int = 99
-	for y: int in range(GRID_SIZE):
-		for x: int in range(GRID_SIZE):
+	for y: int in range(grid_size):
+		for x: int in range(grid_size):
 			var c := Vector2i(x, y)
 			if is_free(c) and Combat.manhattan(c, cpos) < best:
 				best = Combat.manhattan(c, cpos)
@@ -2791,8 +2793,8 @@ func _resolve_teleport(caster: Dictionary, _spell: Dictionary, p: Dictionary, ce
 	var landing: Vector2i = _teleport_landing(caster, p, cell)
 	if p["tele"] == "group":
 		var cells: Array[Vector2i] = []
-		for y: int in range(GRID_SIZE):
-			for x: int in range(GRID_SIZE):
+		for y: int in range(grid_size):
+			for x: int in range(grid_size):
 				var c := Vector2i(x, y)
 				if is_free(c):
 					cells.append(c)
@@ -2991,6 +2993,7 @@ func reset_game() -> void:
 	current_player_index = 0
 	turn_count = 1
 	active_entity = {}
+	grid_size = GRID_SIZE
 	var ui_manager: Node = get_node_or_null("/root/Main/UIManager")
 	if ui_manager and ui_manager.has_method("hide_game_over_panel"):
 		ui_manager.hide_game_over_panel()

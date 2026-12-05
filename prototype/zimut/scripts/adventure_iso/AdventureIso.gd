@@ -28,6 +28,7 @@ var _press_pos: Vector2 = Vector2.ZERO
 var _press_index: int = -1
 var _pinch: Dictionary = {}           # index -> position, pour le zoom à deux doigts
 var _pinch_dist: float = 0.0
+var _arena_center: Vector3 = Vector3.INF
 var _entering_combat: bool = false
 
 
@@ -386,8 +387,18 @@ func _make_mob_group(g: Dictionary) -> Node3D:
 	var shown: int = 1 if count <= 1 else (2 if count <= 3 else 3)
 	var offsets: Array = [Vector3.ZERO, Vector3(-0.85, 0.0, 0.55), Vector3(0.6, 0.0, 0.85)]
 	var shadows: Array = []
+	var biome: String = manager.zone_biome()
+	var types: Array = ProgressionManager.biome_enemy_types(biome)
 	for i: int in range(shown):
-		var a: AdvIsoActor = AdvIsoActor.monster(manager.zone_biome(), 2.2 if elite else 1.7)
+		# le vrai monstre de la Nation (sprite de combat) : le premier nommé sur l'étiquette, puis ses compagnons
+		var h: float = 1.85 if elite else 1.45
+		var a: AdvIsoActor = null
+		if not types.is_empty():
+			var tex: Texture2D = Nations.enemy_texture({"team": "enemy", "classe": String(types[i % types.size()])}, biome)
+			if tex != null:
+				a = AdvIsoActor.from_sprite(tex, h)
+		if a == null:
+			a = AdvIsoActor.monster(biome, h)
 		a.position = offsets[i]
 		a.rotation.y = AdvIsoWorld.CAM_YAW + randf_range(-0.5, 0.5)
 		n.add_child(a)
@@ -404,7 +415,7 @@ func _make_mob_group(g: Dictionary) -> Node3D:
 	lbl.outline_size = 12
 	lbl.modulate = Color(1.0, 0.82, 0.74) if not elite else Color(1.0, 0.55, 0.45)
 	lbl.outline_modulate = Color(0.18, 0.04, 0.03, 0.95)
-	lbl.position = Vector3(0.0, 3.0 if elite else 2.5, 0.0)
+	lbl.position = Vector3(0.0, 2.5 if elite else 2.1, 0.0)
 	n.add_child(lbl)
 	return n
 
@@ -422,7 +433,7 @@ func _spawn_npc() -> void:
 			break
 	if spot == st:
 		return
-	_npc = AdvIsoActor.hero("Druide", 2.3)
+	_npc = AdvIsoActor.hero("Druide", 1.9)
 	_npc.position = Adv3DWorld.cell_center(spot) + Vector3(0.4, 0.0, -0.4)
 	_npc.rotation.y = AdvIsoWorld.CAM_YAW
 	world_root.add_child(_npc)
@@ -486,7 +497,8 @@ func _start_mob_combat(g: Dictionary) -> void:
 	(explorer as AdvIsoExplorer).stop()
 	explorer.frozen = true
 	var mob_pos: Vector3 = Adv3DWorld.cell_center(AdventureMobs.pos_of(g))
-	_light_arena(IsoCombat.best_center(terrain, (explorer.position + mob_pos) * 0.5))
+	_arena_center = IsoCombat.best_center(terrain, (explorer.position + mob_pos) * 0.5)
+	_light_arena(_arena_center)
 	get_tree().create_timer(ARENA_TIME).timeout.connect(_go_combat.bind(g))
 
 
@@ -501,7 +513,7 @@ func _go_combat(g: Dictionary) -> void:
 	GameManager.fight_biome = manager.zone_biome()
 	GameManager.set_custom_team(team_data)
 	var mob_pos: Vector3 = Adv3DWorld.cell_center(AdventureMobs.pos_of(g))
-	IsoCombat.pending = {"zone_id": zone_id, "center": IsoCombat.best_center(terrain, (explorer.position + mob_pos) * 0.5),
+	IsoCombat.pending = {"zone_id": zone_id, "center": _arena_center if _arena_center != Vector3.INF else IsoCombat.best_center(terrain, (explorer.position + mob_pos) * 0.5),
 		"player": explorer.position, "mob": mob_pos}
 	_leave_to("res://scenes/IsoCombat.tscn")
 
@@ -534,17 +546,20 @@ func _light_arena(center: Vector3) -> void:
 	root.name = "Arena"
 	add_child(root)
 	var half: float = IsoGridView.STEP
-	var c0 := Vector2i(roundi(center.x / half), roundi(center.z / half))
-	AdvIsoWorld.set_arena(float(c0.x - 5) * half, float(c0.y - 5) * half, float(c0.x + 5) * half, float(c0.y + 5) * half)
+	var lay: Dictionary = IsoCombat.layout(terrain, center)
+	IsoCombat.show_arena(lay)
 	create_tween().tween_method(AdvIsoWorld.set_arena_strength, 0.0, 1.0, 0.45)
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(half * 0.92, half * 0.92)
-	for gz: int in range(10):
-		for gx: int in range(10):
-			var p := Vector3((float(c0.x - 5 + gx) + 0.5) * half, 0.05, (float(c0.y - 5 + gz) + 0.5) * half)
-			if not Adv3DWorld.point_walkable(terrain, p):
+	var n: int = int(lay["n"])
+	var o: Vector3 = lay["origin"]
+	var lobs: Dictionary = lay["obs"]
+	for gz: int in range(n):
+		for gx: int in range(n):
+			if lobs.has(Vector2i(gx, gz)):
 				continue
-			var dist: float = Vector2(float(gx) - 4.5, float(gz) - 4.5).length()
+			var p := o + Vector3((float(gx) + 0.5) * half, 0.05, (float(gz) + 0.5) * half)
+			var dist: float = Vector2(float(gx) - float(n) * 0.5, float(gz) - float(n) * 0.5).length()
 			var mi := MeshInstance3D.new()
 			mi.mesh = pm
 			var mat := StandardMaterial3D.new()
@@ -559,3 +574,74 @@ func _light_arena(center: Vector3) -> void:
 			var tw: Tween = create_tween()
 			tw.tween_interval(dist * 0.05)
 			tw.tween_property(mat, "albedo_color:a", 0.55, 0.18)
+
+
+# ═══════════════════════════════════════════════════════════════════════
+#  Île peinte : ses sentiers vers une autre Nation font voyager (pas de portes de bord sur une planche)
+# ═══════════════════════════════════════════════════════════════════════
+
+## Sentier vers une autre Nation sur l'île peinte : clé du lieu si le héros est dessus, sinon "".
+func _painted_exit(key: String) -> Dictionary:
+	if key == "" or not BoardArt.is_painted(zone_id):
+		return {}
+	var poi: Dictionary = ProgressionManager.pois_of(zone_id).get(key, {})
+	if String(poi.get("kind", "")) != "exit" or String(poi.get("to", "")) == "":
+		return {}
+	return poi
+
+
+func _update_action_button(pos2: Vector2) -> void:
+	super._update_action_button(pos2)
+	var poi: Dictionary = _painted_exit(_act_poi_key)
+	if poi.is_empty():
+		return
+	var to: String = String(poi["to"])
+	_act_btn.disabled = false
+	_act_btn.text = "➜  Vers %s" % String((ProgressionManager.ADVENTURE_ZONES.get(to, {}) as Dictionary).get("name", to))
+
+
+func _on_action_pressed() -> void:
+	var poi: Dictionary = _painted_exit(_act_poi_key)
+	if poi.is_empty() or _modal_root != null:
+		super._on_action_pressed()
+		return
+	travel_exit(_act_poi_key)
+
+
+## Franchit le sentier : on arrive dans la Nation voisine devant sa porte qui ramène ici. Vrai si le voyage a lieu.
+func travel_exit(key: String) -> bool:
+	var poi: Dictionary = _painted_exit(key)
+	if poi.is_empty():
+		return false
+	var to: String = String(poi["to"])
+	var to_name: String = String((ProgressionManager.ADVENTURE_ZONES.get(to, {}) as Dictionary).get("name", to))
+	var unlocked: Array = manager.state.get("zones_unlocked", [])
+	if not bool(poi.get("back", false)) and not unlocked.has(to):
+		var lock: Dictionary = manager.portal_lock(poi)
+		var why: String = ("Terminez d'abord : %s." % String(lock["name"])) if lock.has("name") else "Terminez d'abord cette Nation."
+		_show_info("🔒 %s" % to_name, why, Color(0.92, 0.42, 0.34), 4.5)
+		return false
+	if not ProgressionManager.adventure_poi_completed(manager.state, key):
+		manager.take_exit(key)
+	if not unlocked.has(to):
+		unlocked.append(to)
+		manager.state["zones_unlocked"] = unlocked
+	var from: String = zone_id
+	if not manager.enter_zone(to):
+		_show_toast("Le passage est impossible pour le moment.")
+		return false
+	# devant la porte qui revient vers la Nation quittée, une case vers l'intérieur
+	var gates: Dictionary = AdventureTerrain.gates_of(to)
+	for gc: Vector2i in gates.keys():
+		if String((gates[gc] as Dictionary).get("to", "")) == from:
+			var inward: Vector2i = gc - (AdventureTerrain.DIRS.get(String(gates[gc]["dir"]), Vector2i.ZERO) as Vector2i) * 2
+			if AdventureTerrain.walkable(to, inward):
+				manager.state["hero_pos"] = [inward.x, inward.y]
+			break
+	manager.state.erase("pos3d")
+	manager.state.erase("pos3d_zone")
+	_show_toast("➜ %s" % to_name)
+	explorer = null                 # plus de sauvegarde de la position sur l'île quittée
+	manager.persist()
+	get_tree().reload_current_scene()
+	return true

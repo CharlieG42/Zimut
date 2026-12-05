@@ -142,7 +142,7 @@ func _build_layers() -> void:
 	_forest_ambience = preload("res://scripts/ForestAmbience.gd").new()
 	_forest_ambience.name = "ForestAmbience"
 	_forest_ambience.z_index = 0
-	_forest_ambience.configure(game_manager.GRID_SIZE, TILE_W, TILE_H, game_manager.fight_biome == "Forêt")
+	_forest_ambience.configure(game_manager.grid_size, TILE_W, TILE_H, game_manager.fight_biome == "Forêt")
 	add_child(_forest_ambience)
 	# V73 : traces d'impact au sol (sous les personnages)
 	_ground_fx = Node2D.new()
@@ -177,7 +177,7 @@ func _configure_scenery(biome: String) -> void:
 	if game_manager != null and not game_manager.active_save.is_empty():
 		fight_no = ProgressionManager.selected_fight_number(game_manager.active_save)
 	var sd: int = fight_no * 37 + biome.hash() % 997
-	var n: int = game_manager.GRID_SIZE
+	var n: int = game_manager.grid_size
 	if _scenery != null:
 		_scenery.configure(n, biome, sd)
 	if _scenery_over != null:
@@ -205,7 +205,7 @@ func apply_biome(biome: String) -> void:
 
 func _build_cells() -> void:
 	cell_nodes = []
-	var n: int = game_manager.GRID_SIZE
+	var n: int = game_manager.grid_size
 	# Les cases sont ajoutées dans l'ordre x+y pour un recouvrement correct des falaises
 	for y: int in range(n):
 		var row: Array = []
@@ -297,12 +297,12 @@ func screen_to_grid(p: Vector2) -> Vector2i:
 
 
 func grid_center() -> Vector2:
-	var c: float = float(game_manager.GRID_SIZE - 1) * 0.5
+	var c: float = float(game_manager.grid_size - 1) * 0.5
 	return grid_to_screen(c, c)
 
 
 func _valid(c: Vector2i) -> bool:
-	return c.x >= 0 and c.y >= 0 and c.x < game_manager.GRID_SIZE and c.y < game_manager.GRID_SIZE
+	return c.x >= 0 and c.y >= 0 and c.x < game_manager.grid_size and c.y < game_manager.grid_size
 
 
 func _cell(c: Vector2i) -> Cell:
@@ -687,7 +687,7 @@ func show_mech_range(m: Dictionary) -> void:
 	if r <= 0:
 		return
 	var center: Vector2i = game_manager.pos_of(m)
-	for c: Vector2i in Combat.zone_cells(center, r, "diamond", game_manager.GRID_SIZE):
+	for c: Vector2i in Combat.zone_cells(center, r, "diamond", game_manager.grid_size):
 		if c != center:
 			_cell(c).threat = 2
 			_cell(c).refresh()

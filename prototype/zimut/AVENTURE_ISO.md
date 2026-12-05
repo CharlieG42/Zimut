@@ -172,3 +172,21 @@ complète ; avec un **sol seul** et des **éléments séparés** (même angle, m
 découpage par ces images.
 
 Tests : `tests/test_iso_peint.gd` ; captures : `tests/shot_iso_peint.gd -- <dossier> [combat]`.
+
+## Lot 4 : plateau libre, monstres, proportions, finition
+
+- **Plateau de combat de forme libre** (`IsoCombat.layout`) : une tache arrondie et irrégulière (rayon ≈ 6,5 cases)
+  dans un cadre 16 × 16, rognée par la carte ; bâtiments, arbres et rochers restent des obstacles infranchissables,
+  seule la plus grande région d'un seul tenant est jouable (40 à 150 cases). `GameManager.grid_size` remplace la
+  constante pour ce combat (le Tactique garde 10 × 10). Le contraste suit la forme exacte (masque par case
+  `iso_arena_mask`). Les deux camps démarrent à ≈ 5 m du centre, chacun de son côté.
+- **Vrais monstres** : en combat, chaque ennemi ordinaire a son visuel de Nation (sprite de combat) ; les boss
+  gardent leur modèle 3D. Sur la carte, les groupes montrent les monstres de la Nation (le premier nommé, puis ses
+  compagnons). Plus jamais Zimut en remplacement.
+- **Proportions** : héros 1,85 m (≈ ½ maison, ≈ ⅖ arbre), monstres 1,45 m (élites 1,85), bâtiments agrandis
+  d'environ 15 % ; zoom par défaut resserré (13,5 m).
+- **Finition** : contour encré autour des éléments de décor, volume (haut doré, pied plus sombre), lumière et
+  étalonnage chauds (ombres légèrement bleutées), sol plus net. L'île peinte n'est pas retouchée.
+- **Carte** : le joueur est une épingle avec le visage du héros (plus de flèche jaune).
+- **Île peinte** : « Sentier de la Sylve » fait voyager (bouton « ➜ Vers … ») et l'on arrive devant la porte est de
+  la Sylve ; « Portail vers les Brumes » reste fermé tant que la Nation n'est pas terminée.

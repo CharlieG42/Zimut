@@ -53,10 +53,10 @@ const NATION_DIR := {
 ## Rôle d'un élément de nation -> largeur en mètres (une case = 3 m).
 const ROLE_WIDTH := {
 	"arbre": 3.2, "arbre_2": 3.0, "rocher": 2.3, "rocher_2": 2.1, "buisson": 1.9, "herbe": 1.0, "fleur": 0.8,
-	"champignons": 1.25, "cristaux": 1.7, "eclat": 0.9, "tronc": 2.5, "souche": 2.3, "maison": 3.6, "tour": 2.5,
-	"tour_2": 2.7, "dome": 3.2, "forge": 3.1, "mausolee": 3.0, "echoppe": 3.0, "puits": 2.0, "fontaine": 2.7,
+	"champignons": 1.25, "cristaux": 1.7, "eclat": 0.9, "tronc": 2.5, "souche": 3.0, "maison": 4.1, "tour": 2.9,
+	"tour_2": 3.1, "dome": 3.7, "forge": 3.6, "mausolee": 3.4, "echoppe": 3.3, "puits": 2.3, "fontaine": 3.0,
 	"statue": 1.6, "statue_2": 1.6, "lanterne": 0.85, "banniere": 1.0, "borne": 1.0, "pont": 3.0, "escalier": 2.3,
-	"grotte": 3.2, "portail": 2.6, "arche": 2.6, "chariot": 2.2,
+	"grotte": 3.6, "portail": 2.8, "arche": 2.6, "chariot": 2.2,
 	# planches « végétation »
 	"arbre_3": 3.2, "arbre_4": 3.1, "arbre_5": 2.9, "arbre_6": 3.0, "sapin": 2.3, "sapin_2": 2.3, "saule": 3.2,
 	"arbre_ancien": 3.6, "buisson_2": 2.0, "buisson_3": 2.0, "buisson_4": 1.9, "haie": 2.6, "ble": 2.8, "soja": 2.8,
@@ -98,13 +98,16 @@ uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
 uniform vec3 focus[8];                          // positions (monde) des personnages à dégager
 uniform int focus_count = 0;
 uniform float fade_radius = 1.2;                // rayon (m, plan de l'écran) de la zone ajourée
+uniform float outline = 2.2;                    // épaisseur du contour encré (texels de l'image)
 varying vec3 foot;
 global uniform vec4 iso_arena;
 global uniform float iso_arena_on;
-// Contraste du combat (façon Wakfu) : 0 dans le plateau, 1 au-dehors (bord doux).
+global uniform sampler2D iso_arena_mask;
+// Contraste du combat (façon Wakfu) : 0 dans le plateau (forme libre, masque par case), 1 au-dehors.
 float arena_out(vec2 p) {
-	vec2 d = max(iso_arena.xy - p, p - iso_arena.zw);
-	return smoothstep(-0.15, 1.1, max(d.x, d.y));
+	vec2 uv = (p - iso_arena.xy) / max(iso_arena.zw - iso_arena.xy, vec2(0.001));
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return 1.0; }
+	return 1.0 - smoothstep(0.2, 0.75, texture(iso_arena_mask, uv).r);
 }
 vec3 arena_dim(vec3 col, vec2 p) {
 	if (iso_arena_on <= 0.001) { return col; }
@@ -122,6 +125,23 @@ const float BAYER[16] = float[](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 
 void fragment() {
 	// léger biais de mipmap : sprites plus nets une fois réduits par la caméra
 	vec4 c = texture(tex, UV, -0.7);
+	// Contour encré façon Wakfu : un liseré sombre et chaud autour de la silhouette (8 voisins).
+	if (outline > 0.0 && c.a < 0.5) {
+		vec2 d = outline / vec2(textureSize(tex, 0));
+		float an = 0.0;
+		an = max(an, texture(tex, UV + vec2(d.x, 0.0)).a);
+		an = max(an, texture(tex, UV - vec2(d.x, 0.0)).a);
+		an = max(an, texture(tex, UV + vec2(0.0, d.y)).a);
+		an = max(an, texture(tex, UV - vec2(0.0, d.y)).a);
+		an = max(an, texture(tex, UV + d * 0.7).a);
+		an = max(an, texture(tex, UV - d * 0.7).a);
+		an = max(an, texture(tex, UV + vec2(d.x, -d.y) * 0.7).a);
+		an = max(an, texture(tex, UV + vec2(-d.x, d.y) * 0.7).a);
+		if (an > 0.5) { c = vec4(0.11, 0.07, 0.05, an); }
+	} else if (outline > 0.0) {
+		// volume : haut éclairé et doré, pied plus sombre ; lumière chaude (pas sur l'île peinte : outline = 0)
+		c.rgb *= mix(0.86, 1.07, 1.0 - UV.y) * vec3(1.04, 1.0, 0.93);
+	}
 	float fade = 0.0;
 	for (int i = 0; i < 8; i++) {
 		if (i >= focus_count) { break; }
@@ -137,7 +157,7 @@ void fragment() {
 	if (iso_arena_on > 0.001 && fade_radius > 0.0) {
 		vec3 fwd = -INV_VIEW_MATRIX[2].xyz;
 		vec2 g = cpos.xz - fwd.xz * (cpos.y / min(fwd.y, -0.05));
-		fade = max(fade, 0.66 * iso_arena_on * (1.0 - smoothstep(-0.6, 0.4, max(max(iso_arena.x - g.x, g.x - iso_arena.z), max(iso_arena.y - g.y, g.y - iso_arena.w)))));
+		fade = max(fade, 0.66 * iso_arena_on * (1.0 - arena_out(g)));
 	}
 	if (fade > 0.0) {
 		// trame ordonnée 4 × 4, plus dense au centre : effet de transparence sans tri des sprites
@@ -214,10 +234,12 @@ uniform float strength = 0.8;
 varying vec3 wpos;
 global uniform vec4 iso_arena;
 global uniform float iso_arena_on;
-// Contraste du combat (façon Wakfu) : 0 dans le plateau, 1 au-dehors (bord doux).
+global uniform sampler2D iso_arena_mask;
+// Contraste du combat (façon Wakfu) : 0 dans le plateau (forme libre, masque par case), 1 au-dehors.
 float arena_out(vec2 p) {
-	vec2 d = max(iso_arena.xy - p, p - iso_arena.zw);
-	return smoothstep(-0.15, 1.1, max(d.x, d.y));
+	vec2 uv = (p - iso_arena.xy) / max(iso_arena.zw - iso_arena.xy, vec2(0.001));
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return 1.0; }
+	return 1.0 - smoothstep(0.2, 0.75, texture(iso_arena_mask, uv).r);
 }
 vec3 arena_dim(vec3 col, vec2 p) {
 	if (iso_arena_on <= 0.001) { return col; }
@@ -240,8 +262,13 @@ void fragment() {
 ## Paramètres globaux du contraste de combat (déclarés dans project.godot, [shader_globals]) :
 ## iso_arena = plateau [x0, z0, x1, z1] (m), iso_arena_on = intensité 0..1.
 ## Plateau de combat mis en valeur : le décor au-dehors s'assombrit et se désature, ce qui le masque s'ajoure.
-static func set_arena(x0: float, z0: float, x1: float, z1: float) -> void:
+static func set_arena(x0: float, z0: float, x1: float, z1: float, mask: Texture2D = null) -> void:
 	RenderingServer.global_shader_parameter_set(&"iso_arena", Vector4(x0, z0, x1, z1))
+	if mask == null:
+		var img := Image.create(3, 3, false, Image.FORMAT_L8)
+		img.fill(Color(1, 1, 1))
+		mask = ImageTexture.create_from_image(img)
+	RenderingServer.global_shader_parameter_set(&"iso_arena_mask", mask.get_rid())
 
 
 static func set_arena_strength(v: float) -> void:
@@ -260,10 +287,12 @@ uniform vec2 o;
 varying vec3 wpos;
 global uniform vec4 iso_arena;
 global uniform float iso_arena_on;
-// Contraste du combat (façon Wakfu) : 0 dans le plateau, 1 au-dehors (bord doux).
+global uniform sampler2D iso_arena_mask;
+// Contraste du combat (façon Wakfu) : 0 dans le plateau (forme libre, masque par case), 1 au-dehors.
 float arena_out(vec2 p) {
-	vec2 d = max(iso_arena.xy - p, p - iso_arena.zw);
-	return smoothstep(-0.15, 1.1, max(d.x, d.y));
+	vec2 uv = (p - iso_arena.xy) / max(iso_arena.zw - iso_arena.xy, vec2(0.001));
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return 1.0; }
+	return 1.0 - smoothstep(0.2, 0.75, texture(iso_arena_mask, uv).r);
 }
 vec3 arena_dim(vec3 col, vec2 p) {
 	if (iso_arena_on <= 0.001) { return col; }
@@ -350,6 +379,7 @@ static func build_painted(zone_id: String) -> Node3D:
 		om.shader = _decor_shader
 		om.set_shader_parameter("tex", otex)
 		om.set_shader_parameter("fade_radius", 1.6)
+		om.set_shader_parameter("outline", 0.0)      # calque de la peinture : ni contour ni retouche
 		decor_materials.append(om)
 		quad.material = om
 		var mi := MeshInstance3D.new()
@@ -407,15 +437,17 @@ uniform float rows = 3.0;
 uniform float inset = 0.07;
 uniform float cloud_speed = 1.0;
 uniform vec3 path_tint = vec3(1.0);
-uniform float sharpen = 0.65;        // < 1 : mipmap plus fin (finesse du sol)
+uniform float sharpen = 0.55;        // < 1 : mipmap plus fin (finesse du sol)
 uniform float detail = 0.30;         // force du grain fin superposé
 varying vec3 wpos;
 global uniform vec4 iso_arena;
 global uniform float iso_arena_on;
-// Contraste du combat (façon Wakfu) : 0 dans le plateau, 1 au-dehors (bord doux).
+global uniform sampler2D iso_arena_mask;
+// Contraste du combat (façon Wakfu) : 0 dans le plateau (forme libre, masque par case), 1 au-dehors.
 float arena_out(vec2 p) {
-	vec2 d = max(iso_arena.xy - p, p - iso_arena.zw);
-	return smoothstep(-0.15, 1.1, max(d.x, d.y));
+	vec2 uv = (p - iso_arena.xy) / max(iso_arena.zw - iso_arena.xy, vec2(0.001));
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { return 1.0; }
+	return 1.0 - smoothstep(0.2, 0.75, texture(iso_arena_mask, uv).r);
 }
 vec3 arena_dim(vec3 col, vec2 p) {
 	if (iso_arena_on <= 0.001) { return col; }
@@ -496,7 +528,7 @@ void fragment() {
 	col *= 1.0 - smoothstep(0.56, 0.76, cl) * 0.15;
 	// contraste local léger : couleurs plus franches
 	float lum = dot(col, vec3(0.299, 0.587, 0.114));
-	col = clamp(mix(vec3(lum), col, 1.08) * 1.02, 0.0, 1.0);
+	col = clamp(mix(vec3(lum), col, 1.10) * vec3(1.04, 1.01, 0.93), 0.0, 1.0);
 	ALBEDO = arena_dim(col, wpos.xz);
 }
 """
@@ -615,9 +647,20 @@ static func make_environment(parent: Node, background: Variant = null) -> void:
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 0.9
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.10
-	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.08
 	env.adjustment_brightness = 1.02
+	# Étalonnage chaud : ombres légèrement bleutées, tons moyens et clairs dorés (lumière de fin d'après-midi).
+	var grad := Gradient.new()
+	grad.set_offset(0, 0.0)
+	grad.set_color(0, Color(0.02, 0.03, 0.07))
+	grad.set_offset(1, 1.0)
+	grad.set_color(1, Color(1.0, 0.97, 0.88))
+	grad.add_point(0.5, Color(0.53, 0.50, 0.44))
+	var cc := GradientTexture1D.new()
+	cc.gradient = grad
+	cc.width = 256
+	env.adjustment_color_correction = cc
 	var we := WorldEnvironment.new()
 	we.environment = env
 	parent.add_child(we)

@@ -69,12 +69,7 @@ func _run() -> void:
 			if not AT.walkable(Z, Vector2i(x2, y2)):
 				continue
 			var c: Vector3 = IC.best_center(t, AW.cell_center(Vector2i(x2, y2)))
-			var c0 := Vector2i(roundi(c.x / 1.5), roundi(c.z / 1.5))
-			var free: int = 0
-			for gz: int in range(10):
-				for gx: int in range(10):
-					if AW.point_walkable(t, Vector3((float(c0.x - 5 + gx) + 0.5) * 1.5, 0.0, (float(c0.y - 5 + gz) + 0.5) * 1.5)):
-						free += 1
+			var free: int = int(IC.layout(t, c)["free"])
 			worst = mini(worst, free)
 	ck(worst >= 30, "plateau de combat jouable partout sur l'île (au pire %d cases libres)" % worst)
 	gm.active_save = {}

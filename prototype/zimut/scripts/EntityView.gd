@@ -752,7 +752,7 @@ func _setup_depth() -> void:
 func _depth_factor() -> float:
 	var tree: SceneTree = get_tree()
 	var gm: Node = tree.root.get_node_or_null("GameManager") if tree != null else null
-	var n: int = int(gm.get("GRID_SIZE")) if gm != null else 10
+	var n: int = int(gm.get("grid_size")) if gm != null else 10
 	return clampf(position.y / maxf(1.0, float(2 * (n - 1)) * 32.0), 0.0, 1.0)
 
 
